@@ -118,6 +118,12 @@ Follow your own verify skill, literally, once:
 3. If you cannot, stop at the blocker and report `BLOCKED: <what the user must provide>` (a secret, a database, a service, a browser binary). Mark the skill header `Status: UNPROVEN - <blocker>` so `/h7:verify` knows.
 4. Commit the skills: `git add .claude/skills && git commit`.
 
+## 7b. Goal config and portable gates (ADR 0016, 0017)
+
+`/h7:goal` keeps its config on this machine, never in the repo. Show it with `node "${CLAUDE_PLUGIN_ROOT}/scripts/goal.ts" config` (check command, risk path globs, budget, ship mode, features). Propose values from what you learned: the full check command, risky globs for this repo (migrations, auth, billing, infra, public API specs), one feature entry per user flow with its committed e2e command (`{"name":"login","paths":["src/login/**"],"e2e":"npm run e2e -- login"}`), and `ship.mode`/`ship.autoMerge` from step 2. Changing it is the user's call and the guard blocks you from it: print the exact line for them to type in the prompt, `! node "${CLAUDE_PLUGIN_ROOT}/scripts/goal.ts" config --set '<json>'`.
+
+Teammates without h7 get the same rules only through files every agent and CI read: keep the done definition in `AGENTS.md` prose, offer a one-line `GEMINI.md` containing `@AGENTS.md` when the repo has none (Gemini CLI does not read `AGENTS.md` by default), and check that CI runs the same full check command; if it does not, show the CI step to add and ask. Offer the user a `permissions.deny` list for their own `~/.claude/settings.json` covering the MCP tools that send, post or pay (the guard already blocks them in goal runs; deny rules also hold when the plugin is off); they edit that file themselves.
+
 ## 8. Report
 
 Keep it short:

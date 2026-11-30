@@ -1,5 +1,6 @@
 # 0017. Governance lives in native repo tooling; nothing h7 in target repos
-Status: accepted (2026-11-30). Supersedes 0004; makes workspace mode's "nothing written in the repo" the only mode.
+Status: accepted (2026-11-30), partly implemented. Supersedes 0004; makes workspace mode's "nothing written in the repo" the only mode.
+Done: /h7:goal config and state are machine-local (`~/.h7/repos/`, git-excluded `.h7/` or the workspace state dir), the check command is derived from package.json or a Makefile, setup step 7b proposes the goal config, a GEMINI.md pointer, the CI check and MCP deny rules. Open: verify, ship, review and retro still read `docs/agents/verification.md` and `.claude/skills/verify-<app>/` when present; the integrity check is not yet vendored as a repo script for CI.
 ## Context
 Engineers who clone the user's repos do not know h7 and may use any agent (Codex, Cursor, Copilot, Gemini CLI) or none. Committed h7 files (`docs/agents/verification.md`, `.claude/skills/verify-<app>/`, an `h7.json`) tie repos to a tool they do not have. Hooks are agent-specific; text standards (AGENTS.md, Agent Skills) and CI are not.
 ## Decision
