@@ -112,3 +112,38 @@ describe('guard: askOrBlockUnattended through run', () => {
     );
   });
 });
+
+describe('infra verbs fail closed', () => {
+  const decide = (raw: string) => {
+    const [name, ...argv] = raw.split(' ');
+    return evaluateDeploy({ name: name as string, argv, env: {}, raw });
+  };
+
+  it('global options before the subcommand and every alias still count', () => {
+    for (const raw of ['pulumi --stack prod up', 'pulumi -s x destroy', 'pulumi update', 'pulumi u', 'pulumi down', 'pulumi dn', 'pulumi --cwd infra --yes up', 'terraform -chdir=infra apply', 'terraform -chdir infra destroy', 'tofu -chdir=x apply']) {
+      const d = decide(raw);
+      assert.equal(d?.unattendedBlock, true, raw);
+      assert.match(d?.reason as string, /changes real infrastructure/);
+    }
+    for (const raw of ['pulumi preview', 'pulumi stack ls', 'pulumi --stack prod preview', 'terraform plan', 'terraform -chdir=infra plan', 'tofu init']) assert.equal(decide(raw), null, raw);
+  });
+
+  it('blocks those commands in an unattended run even under bypass', () => {
+    const r = run(input('pulumi --stack prod up', 'bypassPermissions'), { H7_HOME: home, H7_GUARD_ASK: 'allow', H7_UNATTENDED: '1' }, deps());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /pulumi up changes real infrastructure/);
+  });
+
+  it('property: options placed before an infra verb never hide it', () => {
+    const tool = fc.constantFrom(['pulumi', 'up'], ['pulumi', 'destroy'], ['pulumi', 'down'], ['terraform', 'apply'], ['tofu', 'destroy']);
+    const option = fc.oneof(fc.stringMatching(/^--?[a-z][a-z-]{0,10}(=[a-z0-9]{1,6})?$/), fc.constantFrom('-s', '--stack', '-C', '--cwd', '-chdir'));
+    const value = fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,8}$/);
+    fc.assert(
+      fc.property(tool, fc.array(fc.tuple(option, fc.option(value, { nil: undefined })), { maxLength: 4 }), ([name, verb], opts) => {
+        const argv = [...opts.flatMap(([o, v]) => (v === undefined ? [o] : [o, v])), verb as string];
+        assert.equal(evaluateDeploy({ name: name as string, argv, env: {}, raw: '' })?.unattendedBlock, true);
+      }),
+      { numRuns: runs(200) },
+    );
+  });
+});

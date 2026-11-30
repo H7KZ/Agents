@@ -29,6 +29,24 @@ function infra(what: string): Decision {
   return askOrBlockUnattended(RULE, `${what} changes real infrastructure. Confirm with the user before running it.`);
 }
 
+/** Subcommands (and their aliases) that change infrastructure, per tool. */
+export const INFRA_VERBS: Readonly<Record<string, readonly string[]>> = {
+  terraform: ['apply', 'destroy'],
+  tofu: ['apply', 'destroy'],
+  pulumi: ['up', 'update', 'u', 'destroy', 'down', 'dn'],
+};
+
+/**
+ * Fail closed: global options may come before the subcommand (`pulumi --stack prod up`, `terraform -chdir=infra apply`) and their values are
+ * not known to the parser, so any non-option word that is an infra verb counts, wherever it stands. A stack or directory literally named
+ * `up` or `apply` gets asked too; that is the safe direction.
+ */
+function infraVerb(name: string, argv: string[]): Decision | null {
+  const verbs = INFRA_VERBS[name] as readonly string[];
+  const hit = argv.find((arg) => !arg.startsWith('-') && verbs.includes(arg));
+  return hit === undefined ? null : infra(`${name} ${hit}`);
+}
+
 function kubectl(argv: string[]): Decision | null {
   const parsed = parseArgs(argv, KUBECTL_SPEC);
   const [sub, action] = parsed.positionals;
@@ -136,7 +154,7 @@ export function evaluateDeploy(simple: Simple): Decision | null {
         : null;
     case 'terraform':
     case 'tofu':
-      return first === 'apply' || first === 'destroy' ? infra(`${name} ${first}`) : null;
+      return infraVerb(name, argv);
     case 'kubectl':
       return kubectl(argv);
     case 'helm':
@@ -156,7 +174,7 @@ export function evaluateDeploy(simple: Simple): Decision | null {
     case 'sls':
       return first === 'deploy' ? guarded(`${name} deploy`) : null;
     case 'pulumi':
-      return first === 'up' || first === 'destroy' ? infra(`pulumi ${first}`) : null;
+      return infraVerb(name, argv);
     case 'gh': {
       const command = `${first} ${second}`;
       if (first === 'api') return ghApi(parseArgs(argv, GH_SPEC));
