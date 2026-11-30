@@ -381,3 +381,10 @@ describe('goal journal events', () => {
     assert.deepEqual([...map], [['a', ['x']]]);
   });
 });
+
+describe('goal accepted paths', () => {
+  it('match literally, never as globs', () => {
+    const accepted = { ...goal(), accepted: ['db/migrations/*'] };
+    assert.deepEqual(verdictOf(input({ criteria: accepted, changed: ['db/migrations/2.sql', 'db/migrations/*'] })).tripwire, ['db/migrations/2.sql']);
+  });
+});

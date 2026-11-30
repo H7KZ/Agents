@@ -366,7 +366,10 @@ export function verdictOf(input: VerdictInput): Verdict {
   const ids = new Set(criteria.criteria.map((c) => c.id));
   const missing = config.features.filter((f) => !ids.has(`e2e:${f.name}`) && changed.some(matcher(f.paths)));
   const risky = matcher(config.risk.paths);
-  const covered = matcher([...criteria.criteria.flatMap((c) => c.covers), ...criteria.accepted]);
+  // covers are globs a human saw before begin; accepted are exact paths a human confirmed later (literal match: a path holding * is not a glob).
+  const coveredGlob = matcher(criteria.criteria.flatMap((c) => c.covers));
+  const accepted = new Set(criteria.accepted);
+  const covered = (p: string): boolean => accepted.has(p) || coveredGlob(p);
   const tripwire = changed.filter((p) => risky(p) && !covered(p));
   const parked = events.filter((e) => e.phase === 'park').map((e) => ({ ts: e.ts, ...e.data }));
   const progress = progressOf(events);
