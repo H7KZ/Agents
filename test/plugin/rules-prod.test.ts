@@ -81,3 +81,10 @@ describe('database host lists and conninfo spacing', () => {
     assert.deepEqual(splitHosts('a,[::1]:5432,b:1'), ['a', '[::1]', 'b:1']);
   });
 });
+
+describe('database URL userinfo', () => {
+  it('a ? or # in the password does not end the authority early', () => {
+    for (const command of ['psql "postgres://u:p?x@db.example.com/x"', 'psql "postgres://u:p#x@db.example.com/x"']) assert.equal(ruleOf(command), 'ask:production-target', command);
+    assert.equal(ruleOf('psql "postgres://u:p?x@localhost/x"'), null);
+  });
+});

@@ -58,7 +58,8 @@ export function isLocalHost(host: string): boolean {
 function hostsIn(text: string): string[] {
   // libpq allows spaces around = in conninfo; every value may list several hosts.
   const values = [...text.matchAll(/(?:^|[\s?&])(?:host|hostaddr)\s*=\s*([^\s&]*)/gi)].map((m) => m[1] as string);
-  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^/?#]*)/i.exec(text);
+  // Userinfo runs to the last @ before the first / (as libpq reads it), so ? or # inside a password cannot end the authority early.
+  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/]*@)?([^/?#]*)/i.exec(text);
   return [...(url === null ? [] : [url[1] as string]), ...values].flatMap(splitHosts);
 }
 

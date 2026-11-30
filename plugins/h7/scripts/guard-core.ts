@@ -131,7 +131,8 @@ const GOAL_NAMES = /(?:^|\/)\.h7\/goal(?:\/|$)|(?:^|\/)goal\/(?:criteria|evidenc
 const GOAL_RAW = /\.h7[\\/]+goal(?![\w.-])|goal[\\/]+(?:criteria|evidence|baseline|gate|integrity-allow)\.json/i;
 // A glob, brace expansion or variable anywhere under .h7 could name the goal records; so could removing or moving .h7 itself.
 const GOAL_WILD = /(?:^|\/)\.h7(?:\/.*)?[*?[{}$]/i;
-const H7_DIR = /(?:^|\/)\.h7\/?$/i;
+// .h7 itself as a path or a member of a comma list (Remove-Item a,.h7).
+const H7_DIR = /(?:^|[\/,])\.h7\/?(?=,|$)/i;
 const MOVE_OR_DELETE = new Set(['rm', 'rmdir', 'del', 'erase', 'rd', 'remove-item', 'ri', 'mv', 'move-item', 'move', 'mi']);
 /** The verbs a command word may run: its last path segment and its part before a glued cmd switch, without .exe (`/bin/rm`, `rm.exe`, `del/q`). */
 const verbsOf = (word: string): string[] => {
