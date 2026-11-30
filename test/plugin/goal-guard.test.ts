@@ -125,3 +125,9 @@ describe('.h7 inside braces', () => {
     for (const command of ['rm -rf {a,.h7}', 'rm -rf x{,.h7}', 'touch {.h7,x}/goal', 'cp a .h7*']) assert.match(shell(command).stderr, /\[goal-records\]/, command);
   });
 });
+
+describe('.h7 followed by a variable', () => {
+  it('.h7$X and .h7${X} count as wildcards', () => {
+    for (const command of ['rm -rf .h7${X}/goal', 'rm -rf .h7$X/goal', 'cp a .h7$D']) assert.match(shell(command).stderr, /\[goal-records\]/, command);
+  });
+});
