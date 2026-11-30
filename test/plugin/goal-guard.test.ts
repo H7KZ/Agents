@@ -110,3 +110,12 @@ describe('goal records behind dot segments', () => {
     assert.equal(shell('echo x > .h7/goal-notes/../notes.md').code, 0);
   });
 });
+
+describe('goal records behind braces and verb spellings', () => {
+  it('brace expansion counts as a wildcard; /bin/rm, rm.exe and del/q are deletes', () => {
+    for (const command of ['cp x .h7/{goal,y}/evidence.json', 'echo > .h7/{a,goal}/criteria.json', 'touch .h7/goal{,}/x', '/bin/rm -rf .h7', 'rm.exe -r .h7', 'del/q .h7', 'node -e x;goal/evidence.json']) {
+      assert.match(shell(command).stderr, /\[goal-records\]/, command);
+    }
+    assert.equal(shell('echo {a,b} > out.txt').code, 0);
+  });
+});

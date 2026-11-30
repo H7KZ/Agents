@@ -56,9 +56,15 @@ export function isLocalHost(host: string): boolean {
 
 /** Hosts named in one argument: a URL's authority, and host= or hostaddr= in a URL query or a conninfo string. */
 function hostsIn(text: string): string[] {
-  const hosts = [...text.matchAll(/(?:^|[\s?&])(?:host|hostaddr)=([^\s&]*)/gi)].map((m) => m[1] as string);
-  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?(\[[^\]]*\]|[^/:?#,]*)/i.exec(text);
-  return url === null ? hosts : [url[1] as string, ...hosts];
+  // libpq allows spaces around = in conninfo; every value may list several hosts.
+  const values = [...text.matchAll(/(?:^|[\s?&])(?:host|hostaddr)\s*=\s*([^\s&]*)/gi)].map((m) => m[1] as string);
+  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^/?#]*)/i.exec(text);
+  return [...(url === null ? [] : [url[1] as string]), ...values].flatMap(splitHosts);
+}
+
+/** A comma-separated host list into hosts; `[ipv6]:port` keeps only the bracketed address. */
+export function splitHosts(list: string): string[] {
+  return list.split(',').map((host) => (host.startsWith('[') && host.includes(']') ? host.slice(0, host.indexOf(']') + 1) : host));
 }
 
 /**
@@ -81,8 +87,8 @@ export function evaluateProd(simple: Simple): Decision | null {
   if (DB_CLIENTS.has(name)) {
     const hosts = [
       ...argv.flatMap(hostsIn),
-      ...Object.entries(env).filter(([key]) => DB_HOST_KEYS.test(key)).flatMap(([, value]) => (value.includes('://') || value.includes('=') ? hostsIn(value) : [value])),
-      ...optionValues(argv, (option) => option === '-h' || option === '--host').map(([, value]) => value),
+      ...Object.entries(env).filter(([key]) => DB_HOST_KEYS.test(key)).flatMap(([, value]) => (value.includes('://') || value.includes('=') ? hostsIn(value) : splitHosts(value))),
+      ...optionValues(argv, (option) => option === '-h' || option === '--host').flatMap(([, value]) => splitHosts(value)),
     ];
     const remote = hosts.find((host) => !isLocalHost(host));
     if (remote !== undefined) return prod(`${name} against ${remote}`);

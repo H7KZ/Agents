@@ -127,21 +127,31 @@ const TRUST_COMMAND = (text: string): boolean => {
 const GOAL_PATH = /[\\/]\.h7[\\/]goal(?:[\\/]|$)|[\\/]goal[\\/](?:criteria|evidence|baseline|gate|integrity-allow)\.json$/i;
 // Matched per token after normalisation (forward slashes, ./ and x/.. resolved), so every check is linear in the command length.
 const GOAL_NAMES = /(?:^|\/)\.h7\/goal(?:\/|$)|(?:^|\/)goal\/(?:criteria|evidence|baseline|gate|integrity-allow)\.json$/i;
-// A glob or variable anywhere under .h7 could name the goal records; so could removing or moving .h7 itself.
-const GOAL_WILD = /(?:^|\/)\.h7\/.*[*?[$]/i;
+// The same names unanchored on the whole (de-quoted) text, so a token boundary the splitter misses (code, a glued argument) still matches.
+const GOAL_RAW = /\.h7[\\/]+goal(?![\w.-])|goal[\\/]+(?:criteria|evidence|baseline|gate|integrity-allow)\.json/i;
+// A glob, brace expansion or variable anywhere under .h7 could name the goal records; so could removing or moving .h7 itself.
+const GOAL_WILD = /(?:^|\/)\.h7(?:\/.*)?[*?[{}$]/i;
 const H7_DIR = /(?:^|\/)\.h7\/?$/i;
 const MOVE_OR_DELETE = new Set(['rm', 'rmdir', 'del', 'erase', 'rd', 'remove-item', 'ri', 'mv', 'move-item', 'move', 'mi']);
+/** The verbs a command word may run: its last path segment and its part before a glued cmd switch, without .exe (`/bin/rm`, `rm.exe`, `del/q`). */
+const verbsOf = (word: string): string[] => {
+  const lower = word.toLowerCase();
+  return [lower.split(/[\\/]/).at(-1) as string, lower.split('/')[0] as string].map((w) => w.replace(/\.exe$/, ''));
+};
 /**
  * Shell text naming the goal records: tokens split on shell separators after dropping quotes, backticks and carets (and once more without
- * backslash escapes, for .h\7), each path token normalised, so quoting, dot segments and repeated separators cannot hide the name.
+ * backslash escapes, for .h\7), each path token normalised, so quoting, dot segments and repeated separators cannot hide the name. Commas are
+ * not separators (brace expansion keeps its braces and counts as a wildcard).
  */
 const GOAL_MENTION = (text: string): boolean => {
   const plain = text.replace(/["'`^]/g, '');
   for (const form of [plain, plain.replace(/\\(?=[^\s\\/])/g, '')]) {
     if (!/h7|goal[\\/]/i.test(form)) continue;
-    const tokens = form.split(/[\s;&|()<>,=]+/).filter((t) => t !== '').map((t) => (/[\\/]/.test(t) ? posix.normalize(t.replace(/\\/g, '/')) : t));
+    if (GOAL_RAW.test(form)) return true;
+    const raw = form.split(/[\s;&|()<>=]+/).filter((t) => t !== '');
+    const tokens = raw.map((t) => (/[\\/]/.test(t) ? posix.normalize(t.replace(/\\/g, '/')) : t));
     if (tokens.some((t) => GOAL_NAMES.test(t) || GOAL_WILD.test(t))) return true;
-    if (tokens.some((t) => MOVE_OR_DELETE.has(t.toLowerCase())) && tokens.some((t) => H7_DIR.test(t))) return true;
+    if (raw.some((t) => verbsOf(t).some((v) => MOVE_OR_DELETE.has(v))) && tokens.some((t) => H7_DIR.test(t))) return true;
   }
   return false;
 };

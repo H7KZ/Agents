@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import fc from 'fast-check';
-import { DB_CLIENTS, evaluateProd, isLocalHost, PROD_TOOLS } from '../../plugins/h7/scripts/rules-prod.ts';
+import { DB_CLIENTS, evaluateProd, isLocalHost, PROD_TOOLS, splitHosts } from '../../plugins/h7/scripts/rules-prod.ts';
 import { runs } from '../../scripts/test/helpers.ts';
 import { decide, ruleOf } from './support.ts';
 
@@ -69,5 +69,15 @@ describe('production targets past parser tricks', () => {
     for (const command of ['psql "host=localhost dbname=app"', 'PGHOST=db psql', 'psql -hlocalhost', 'PGHOST=127.0.0.1 psql']) assert.equal(ruleOf(command), null, command);
     assert.ok(!isLocalHost('2130706433'));
     assert.ok(!isLocalHost('0x7f000001'));
+  });
+});
+
+describe('database host lists and conninfo spacing', () => {
+  it('checks every host of a list, and conninfo with spaces around =', () => {
+    for (const command of ['psql "host = db.example.com dbname=x"', 'psql "postgresql://localhost,db.example.com/x"', 'psql -h localhost,db.example.com', 'PGHOST=localhost,db.example.com psql', 'mongosh "mongodb://u@localhost:27017,db.example.com:27017/x"']) {
+      assert.equal(ruleOf(command), 'ask:production-target', command);
+    }
+    for (const command of ['psql "postgresql://localhost,db/x"', 'mongosh mongodb://[::1]:27017/x', 'psql -h localhost,127.0.0.1']) assert.equal(ruleOf(command), null, command);
+    assert.deepEqual(splitHosts('a,[::1]:5432,b:1'), ['a', '[::1]', 'b:1']);
   });
 });
