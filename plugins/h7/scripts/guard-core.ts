@@ -125,7 +125,18 @@ const TRUST_COMMAND = (text: string): boolean => {
 // Goal records (criteria, evidence, deletion baseline, gate state, integrity allow-list) are written only by goal.ts, attended or not (ADR 0016).
 // The path form covers repo mode (.h7/goal) and, by file name, a workspace state dir anywhere.
 const GOAL_PATH = /[\\/]\.h7[\\/]goal(?:[\\/]|$)|[\\/]goal[\\/](?:criteria|evidence|baseline|gate|integrity-allow)\.json$/i;
-const GOAL_MENTION = /\.h7[\\/]+["']?goal(?![\w.-])|goal[\\/]+["']?(?:criteria|evidence|baseline|gate|integrity-allow)["']?\.json/i;
+const GOAL_NAMES = /\.h7[\\/]+goal(?![\w.-])|goal[\\/]+(?:criteria|evidence|baseline|gate|integrity-allow)\.json/i;
+// A glob or variable anywhere under .h7 could name the goal records; so could removing or moving .h7 itself.
+const GOAL_WILD = /\.h7[\\/]+[^\s;&|]*[*?[$]/i;
+const H7_WHOLE = /(?:^|[\s;&|(])(?:rm|rmdir|del|erase|rd|remove-item|ri|mv|move-item|move|mi)\b[^;&|]*?\s\S*\.h7[\\/]*(?=\s|$|[;&|)])/i;
+/**
+ * Shell text naming the goal records, matched after dropping quotes, backticks and carets (and once more without backslashes, for
+ * shell escapes like .h\7), so quoting cannot split the name.
+ */
+const GOAL_MENTION = (text: string): boolean => {
+  const plain = text.replace(/["'`^]/g, '');
+  return [plain, plain.replace(/\\(?=[^\s\\/])/g, '')].some((form) => GOAL_NAMES.test(form) || GOAL_WILD.test(form) || H7_WHOLE.test(form));
+};
 const GOAL_REASON = 'goal records (criteria, evidence, baseline, integrity allow-list) are written only by goal.ts; never edit them by hand';
 // Confirming a risky goal and changing the machine config are the person's decisions: the agent never runs them. The person types
 // `! node <plugin>/scripts/goal.ts confirm` (or config --set) in the prompt; that runs outside the tool hooks.
@@ -260,7 +271,7 @@ export function run(stdinText: string, env: Record<string, string | undefined>, 
 ` };
     }
     if (GOAL_HUMAN(text)) return goalBlock('goal-human', GOAL_HUMAN_REASON, appendLog(home, entry('block', 'goal-human', text, cwd)));
-    if (GOAL_MENTION.test(text) && !isReadOnly(text, dialect)) return goalBlock('goal-records', GOAL_REASON, appendLog(home, entry('block', 'goal-records', text, cwd)));
+    if (GOAL_MENTION(text) && !isReadOnly(text, dialect)) return goalBlock('goal-records', GOAL_REASON, appendLog(home, entry('block', 'goal-records', text, cwd)));
     if (MARKER_NAME.test(text) && !isReadOnly(text, dialect)) {
       const logError = appendLog(home, entry('block', 'workspace-marker', text, cwd));
       return markerBlock(logError === null ? '' : ` (could not write guard log: ${logError})`);

@@ -2,6 +2,7 @@ import { assignmentsOf, nestedScript, parseSimple, wslCall, type Simple } from '
 import { evaluateDelete, evaluateFind, isDeleter } from './rules-delete.ts';
 import { evaluateDeploy } from './rules-deploy.ts';
 import { evaluateBaseline, isBaselineCommand } from './rules-baseline.ts';
+import { evaluateProd } from './rules-prod.ts';
 import { aliasDefinitions, applyGitEffects, evaluateGit, parseGitCall, type GitCall } from './rules-git.ts';
 import { evaluateIndirection, type Flow } from './rules-indirect.ts';
 import { tokenize, type Dialect } from './tokenize.ts';
@@ -103,6 +104,9 @@ function evaluateSimple(simple: Simple, state: ScanState, ctx: Ctx, flow: Flow, 
     const decision = evaluateDeploy(simple);
     if (decision) found.push(decision);
   }
+  // After the tool rules, so a more specific strict reason (pulumi up) is the one shown when both apply.
+  const production = evaluateProd(simple);
+  if (production) found.push(production);
   return found;
 }
 

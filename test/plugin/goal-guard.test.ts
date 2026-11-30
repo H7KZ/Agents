@@ -89,3 +89,17 @@ describe('goal blocks when the guard log cannot be written', () => {
     assert.match(r.stderr, /\[goal-records\].*\(could not write guard log: /);
   });
 });
+
+describe('goal records cannot be named around the check', () => {
+  it('quotes, escapes, globs, variables and removing .h7 itself are caught; reads and other .h7 writes pass', () => {
+    for (const command of [
+      'echo x > .h7/go"al"/evidence.json', "echo x > '.h7'/'goal'/x", 'echo x > .h\\7/goal/x', 'rm .h7/g*/evidence.json', 'rm -rf .h7/*', 'cp x .h7/$D/evidence.json',
+      'rm -rf .h7', 'rm -rf ./.h7/', 'mv .h7 old', 'Remove-Item -Recurse .h7', 
+    ]) {
+      const r = shell(command);
+      assert.equal(r.code, 2, command);
+      assert.match(r.stderr, /\[goal-records\]/, command);
+    }
+    for (const command of ['cat .h7/*/evidence.json', 'ls .h7', 'mkdir -p .h7', 'node verify-state.ts set unit pass', 'rm -rf .h7x', 'rm -rf build/.h7cache']) assert.equal(shell(command).code, 0, command);
+  });
+});

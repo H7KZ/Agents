@@ -6,7 +6,7 @@ import fc from 'fast-check';
 import { run, type Deps } from '../../plugins/h7/scripts/guard-core.ts';
 import type { Runner } from '../../plugins/h7/scripts/git.ts';
 import { logPath } from '../../plugins/h7/scripts/log.ts';
-import { classifyMcpTool, MCP_EXTERNAL_VERBS, MCP_LOCAL_ALLOW, MCP_MUTATING_VERBS, MCP_READ_VERBS, mcpTokens } from '../../plugins/h7/scripts/rules-mcp.ts';
+import { classifyMcpTool, MCP_EXTERNAL_VERBS, MCP_LOCAL_ALLOW, MCP_MUTATING_VERBS, MCP_NOUN_VERBS, MCP_READ_VERBS, mcpTokens } from '../../plugins/h7/scripts/rules-mcp.ts';
 import type { Probe } from '../../plugins/h7/scripts/unattended.ts';
 import { cleanupTmp, runs, tmpDir } from '../../scripts/test/helpers.ts';
 import { repoDisk } from './support.ts';
@@ -211,5 +211,17 @@ describe('mcp mutating verbs after a read verb', () => {
 
   it('every mutating verb is an external verb', () => {
     for (const verb of MCP_MUTATING_VERBS) assert.ok(MCP_EXTERNAL_VERBS.has(verb), verb);
+  });
+});
+
+describe('mcp read set stays narrow', () => {
+  it('query, select and index are not read verbs; doc lookups pass by exact name; unknown external verbs after a read verb mutate', () => {
+    for (const name of ['mcp__db__query', 'mcp__db__query_sql', 'mcp__db__select_rows', 'mcp__s__index_docs', 'mcp__x__get_and_share', 'mcp__x__list_then_forward', 'mcp__x__find_and_set']) assert.equal(classifyMcpTool(name)?.unattendedBlock, true, name);
+    for (const name of ['mcp__aa8a87ef__query-docs', 'mcp__plugin_context7_context7__query_docs', 'mcp__x__get_order', 'mcp__x__list_posts_schedule']) assert.equal(classifyMcpTool(name), null, name);
+  });
+
+  it('mutating verbs are exactly the external verbs that are not nouns', () => {
+    for (const verb of MCP_EXTERNAL_VERBS) assert.equal(MCP_MUTATING_VERBS.has(verb), !MCP_NOUN_VERBS.has(verb), verb);
+    for (const noun of MCP_NOUN_VERBS) assert.ok(MCP_EXTERNAL_VERBS.has(noun), noun);
   });
 });

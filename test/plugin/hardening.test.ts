@@ -664,7 +664,7 @@ describe('publish and deploy', () => {
       ['wrangler deploy', DEPLOY],
       ['wrangler publish', DEPLOY],
       ['serverless deploy', DEPLOY],
-      ['sls deploy --stage prod', DEPLOY],
+      ['sls deploy --stage prod', 'ask:production-target'],
       ['cdk deploy', DEPLOY],
       ['pulumi up', DEPLOY],
       ['pulumi destroy', DEPLOY],

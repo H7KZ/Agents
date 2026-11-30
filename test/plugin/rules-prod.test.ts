@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import fc from 'fast-check';
+import { DB_CLIENTS, evaluateProd, isLocalHost, PROD_TOOLS } from '../../plugins/h7/scripts/rules-prod.ts';
+import { runs } from '../../scripts/test/helpers.ts';
+import { decide, ruleOf } from './support.ts';
+
+describe('production targets', () => {
+  it('asks for cloud CLIs pointed at a prod context, profile, environment or stack', () => {
+    for (const command of [
+      'kubectl --context prod-eu get pods', 'kubectl get pods --context=production', 'helm upgrade x --kube-context prod', 'aws s3 ls --profile prod', 'gcloud run deploy --project=acme-prod',
+      'az group list --subscription Prod', 'pulumi preview -s prod', 'pulumi preview --stack=org/prod', 'serverless deploy --stage prod', 'sls info -s production', 'heroku logs -a myapp-prod',
+      'fly status -a api-prod', 'vercel env ls --environment production', 'kubectl config use-context prod', 'kubectx prod', 'terraform plan -e prod',
+    ]) {
+      assert.equal(ruleOf(command), 'ask:production-target', command);
+    }
+    const d = decide('kubectl --context prod get pods');
+    assert.equal(d?.unattendedBlock, true);
+    assert.match(d?.reason as string, /kubectl --context prod looks like production/);
+  });
+
+  it('asks for any command run with a PROD-named variable or an environment set to prod', () => {
+    for (const command of ['DATABASE_URL_PROD=x node migrate.js', 'PROD=1 npm run seed', 'APP_ENV=production node app.js', 'RAILS_ENV=production rails db:migrate', 'AWS_PROFILE=prod aws s3 ls', 'STAGE=prod make deploy']) {
+      assert.equal(ruleOf(command), 'ask:production-target', command);
+    }
+    for (const command of ['NODE_ENV=production npm run build', 'APP_ENV=dev node app.js', 'PRODUCT_ID=1 node x.js', 'REPRODUCE=1 npm test']) assert.notEqual(ruleOf(command), 'ask:production-target', command);
+  });
+
+  it('asks for database clients pointed at a remote host, not a local or compose one', () => {
+    for (const command of ['psql postgres://u:p@db.example.com:5432/app', 'psql -h db.example.com', 'mysql --host=10.0.0.5 -u root', 'redis-cli -h cache.prod.internal', 'mongosh mongodb+srv://u@cluster0.abc.mongodb.net', 'pg_dump "postgresql://x@[2001:db8::1]/d"']) {
+      assert.equal(ruleOf(command), 'ask:production-target', command);
+    }
+    for (const command of ['psql postgres://u@localhost/app', 'psql -h 127.0.0.1', 'mysql -h db -u root', 'redis-cli', 'psql -h localhost:5433', 'mongosh mongodb://[::1]/x', 'psql -d app']) assert.equal(ruleOf(command), null, command);
+  });
+
+  it('leaves everything else alone', () => {
+    for (const command of ['kubectl get pods', 'aws s3 ls --profile dev', 'helm list', 'npm test', 'echo prod', 'kubectl config use-context dev', 'kubectx', 'cat prod.txt', 'aws --profile']) assert.equal(ruleOf(command), null, command);
+  });
+
+  it('local hosts', () => {
+    for (const host of ['localhost', 'LOCALHOST:5432', '127.0.0.1', '::1', '[::1]', '0.0.0.0', 'db', 'postgres', '']) assert.ok(isLocalHost(host), host);
+    for (const host of ['db.example.com', '10.0.0.5', '2001:db8::1', 'x.local']) assert.ok(!isLocalHost(host), host);
+  });
+
+  it('property: a prod-valued target option on any cloud CLI is never silently allowed', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...PROD_TOOLS), fc.constantFrom('--context', '--profile', '--env', '--stage', '--stack', '--project'), fc.stringMatching(/^[a-z]{0,4}$/), fc.boolean(), (tool, option, suffix, joined) => {
+        const argv = joined ? [`${option}=prod${suffix}`] : [option, `prod${suffix}`];
+        assert.equal(evaluateProd({ name: tool, argv, env: {}, raw: tool })?.unattendedBlock, true);
+      }),
+      { numRuns: runs(200) },
+    );
+    assert.ok(DB_CLIENTS.has('psql'));
+  });
+});

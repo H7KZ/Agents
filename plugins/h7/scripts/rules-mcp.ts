@@ -11,8 +11,8 @@ export const MCP_LOCAL_ALLOW: readonly string[] = ['context-mode', 'ccd_turn', '
 
 /** First-token verbs that only read (export and download copy data out to the agent, they change nothing remote). */
 export const MCP_READ_VERBS: ReadonlySet<string> = new Set([
-  'get', 'list', 'search', 'read', 'query', 'fetch', 'find', 'describe', 'show', 'view', 'preview', 'resolve', 'whoami', 'status', 'stats',
-  'download', 'export', 'suggest', 'explain', 'doctor', 'context', 'insight', 'index', 'select', 'tabs', 'screenshot',
+  'get', 'list', 'search', 'read', 'fetch', 'find', 'describe', 'show', 'view', 'preview', 'resolve', 'whoami', 'status', 'stats',
+  'download', 'export', 'suggest', 'explain', 'doctor', 'context', 'insight', 'tabs', 'screenshot',
 ]);
 
 /** Verbs with an effect outside this machine, matched on any token of the tool name. */
@@ -23,13 +23,16 @@ export const MCP_EXTERNAL_VERBS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * External verbs that are never nouns in a read tool's name, so they override a read verb in front. The rest of MCP_EXTERNAL_VERBS
- * (message, email, label, order, invoice, share, ...) also name things a read tool returns (get_message, list_labels), so they do not.
+ * External verbs that also name things a read tool returns (get_message, list_labels, list_orders): after a read verb they are nouns. The short,
+ * explicit list is the allowlist; every other external verb after a read verb counts as mutating (deny by default).
  */
-export const MCP_MUTATING_VERBS: ReadonlySet<string> = new Set([
-  'create', 'delete', 'send', 'update', 'remove', 'trash', 'publish', 'pay', 'charge', 'refund', 'upload', 'write', 'edit', 'rename', 'apply',
-  'commit', 'push', 'merge', 'deploy', 'cancel', 'archive', 'submit', 'purchase', 'invite', 'move', 'copy',
-]);
+export const MCP_NOUN_VERBS: ReadonlySet<string> = new Set(['message', 'email', 'label', 'order', 'invoice', 'transfer', 'post', 'reply', 'schedule', 'book']);
+
+/** External verbs that override a read verb in front: every external verb that is not a known noun. */
+export const MCP_MUTATING_VERBS: ReadonlySet<string> = new Set([...MCP_EXTERNAL_VERBS].filter((verb) => !MCP_NOUN_VERBS.has(verb)));
+
+/** Exact read-only tool names whose verb is not a read verb (documentation lookups the goal ladder relies on). */
+export const MCP_READ_TOOLS: ReadonlySet<string> = new Set(['query-docs', 'query_docs']);
 
 /** The tool part of `mcp__<server>__<tool>` (after the last `__`) split on `_`, `-` and camelCase, lowercased. */
 export function mcpTokens(tool: string): string[] {
@@ -55,7 +58,7 @@ export function classifyMcpTool(name: string): Decision | null {
   const cut = name.lastIndexOf('__');
   const server = name.slice(5, Math.max(5, cut));
   const tool = name.slice(cut + 2);
-  if (isLocal(name, server)) return null;
+  if (isLocal(name, server) || MCP_READ_TOOLS.has(tool)) return null;
   const tokens = mcpTokens(tool);
   // A read verb in front allows the call unless a clearly mutating verb follows (get_or_create_x creates; get_message reads).
   if (MCP_READ_VERBS.has(tokens[0] ?? '') && !tokens.slice(1).some((token) => MCP_MUTATING_VERBS.has(token))) return null;

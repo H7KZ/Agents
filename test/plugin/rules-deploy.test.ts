@@ -80,8 +80,8 @@ describe('deploy and publish commands', () => {
 
   it('asks for kubectl mutations in prod contexts or namespaces only', () => {
     check([
-      ['kubectl apply -f x.yaml --context prod-eu', ASK],
-      ['kubectl --context=gke_prod_cluster delete pod x', ASK],
+      ['kubectl apply -f x.yaml --context prod-eu', 'ask:production-target'],
+      ['kubectl --context=gke_prod_cluster delete pod x', 'ask:production-target'],
       ['kubectl apply -n production -f x.yaml', ASK],
       ['kubectl apply -nprod -f x.yaml', ASK],
       ['kubectl apply --namespace my-PROD-ns -f x', ASK],
@@ -92,7 +92,8 @@ describe('deploy and publish commands', () => {
       ['kubectl apply -f x.yaml', null],
       ['kubectl apply -f x.yaml --context staging -n dev', null],
       ['kubectl get pods -n prod', null],
-      ['kubectl describe pod x --context prod', null],
+      // Reading production is still touching it (ADR 0016): asked attended, blocked in goal runs.
+      ['kubectl describe pod x --context prod', 'ask:production-target'],
       ['kubectl', null],
     ]);
   });
