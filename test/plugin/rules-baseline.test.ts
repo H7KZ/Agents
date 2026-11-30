@@ -74,6 +74,25 @@ describe('goal deletion baseline', () => {
     }
   });
 
+  it('reads PowerShell en, em and horizontal-bar dashes as parameter dashes', () => {
+    for (const dash of ['–', '—', '―']) {
+      for (const command of [`Move-Item ${dash}Destination:x notes.txt`, `Move-Item ${dash}Destination x notes.txt`, `mv ${dash}Destination:x notes.txt`]) {
+        assert.equal(run(command, undefined, { dialect: 'ps' }), 'ask:goal-baseline', command);
+      }
+    }
+    assert.deepEqual(removedPaths({ name: 'move-item', argv: ['–Destination:x', 'a'], raw: 'Move-Item', env: {} }), ['a']);
+  });
+
+  it('fails closed on a move or delete that names no path (piped input)', () => {
+    for (const command of ['Get-Item notes.txt | Move-Item -Destination x', 'Get-ChildItem notes.txt | Remove-Item', 'Get-ChildItem | Remove-Item -Force', 'Get-Item notes.txt | mi -Force -Destination x']) {
+      const d = decide(command, { files: files(['notes.txt']), dialect: 'ps' });
+      assert.equal(d?.rule, 'goal-baseline', command);
+      assert.equal(d?.unattendedBlock, true, command);
+      assert.match(d?.reason as string, /names no path/, command);
+    }
+    assert.equal(ruleOf('Get-ChildItem | Remove-Item', { dialect: 'ps' }), null);
+  });
+
   it('honors -- in moves: every later word is an operand', () => {
     assert.equal(run('mv -- -t notes.txt dest'), 'ask:goal-baseline');
     assert.equal(run('mv -- -t a.txt notes.txt'), null);

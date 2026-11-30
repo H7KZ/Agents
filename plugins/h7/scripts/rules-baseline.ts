@@ -92,12 +92,16 @@ const PS_ALIASES: Record<string, string> = {
   ov: 'outvariable', ob: 'outbuffer', pv: 'pipelinevariable',
 };
 
+const PS_DASH = /^[\u2013\u2014\u2015]/;
+
 /** The paths Move-Item moves away: -Path/-LiteralPath values (comma lists split) or the first positional. Null on what it cannot bind. */
 function psMoved(argv: string[]): string[] | null {
   const bound = new Map<string, string>();
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] as string;
+    const word = argv[i] as string;
+    // PowerShell takes an en dash, em dash or horizontal bar for the parameter dash.
+    const arg = PS_DASH.test(word) ? `-${word.slice(1)}` : word;
     if (arg === '--') {
       positional.push(...argv.slice(i + 1));
       break;
@@ -169,6 +173,8 @@ export function evaluateBaseline(simple: Simple, cwd: string, ctx: Ctx): Decisio
   if (files === 'bad') return askOrBlockUnattended(BASELINE_RULE, 'the goal deletion baseline (.h7/goal/baseline.json) is unreadable, so no delete can be checked against it. Ask the user.');
   const removed = removedPaths(simple);
   if (removed === null) return askOrBlockUnattended(BASELINE_RULE, `cannot parse the options of "${simple.raw}", so the files it moves away cannot be checked against the goal deletion baseline. Ask the user.`);
+  // Nothing named: the paths come from piped input (Get-Item x | Move-Item -Destination y) and cannot be checked.
+  if (removed.length === 0) return askOrBlockUnattended(BASELINE_RULE, `"${simple.raw}" names no path (piped input?), so what it ${MOVERS.has(simple.name) ? 'moves away' : 'deletes'} cannot be checked against the goal deletion baseline. Name the paths literally.`);
   for (const word of removed) {
     const expanded = expandIn(ctx, word);
     if (expanded === null || expanded.includes('$')) return askOrBlockUnattended(BASELINE_RULE, `cannot tell whether "${word}" names a file that existed before this goal run. Use a literal path.`);
