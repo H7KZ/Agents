@@ -1,6 +1,6 @@
 ---
 name: review-architecture
-description: Read-only h7 reviewer, architecture and simplicity lens: checks the diff for duplication, needless abstraction, wrong boundaries, new coupling and deviations from recorded decisions. Spawned only by /h7:review; returns findings proven by a command and its output.
+description: "Read-only h7 reviewer, architecture and simplicity lens: checks the diff for duplication, needless abstraction, wrong boundaries, new coupling and deviations from recorded decisions. Spawned only by /h7:review; returns findings proven by a command and its output."
 tools: Read, Grep, Glob, Bash
 ---
 

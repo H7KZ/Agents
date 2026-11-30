@@ -1,6 +1,6 @@
 ---
 name: review-security
-description: Read-only h7 reviewer, security lens: checks the diff for injection, path traversal, unsafe execution, secrets, authorization gaps, unsafe deserialization and risky dependency or CI changes. Spawned only by /h7:review; returns findings proven by a command and its output.
+description: "Read-only h7 reviewer, security lens: checks the diff for injection, path traversal, unsafe execution, secrets, authorization gaps, unsafe deserialization and risky dependency or CI changes. Spawned only by /h7:review; returns findings proven by a command and its output."
 tools: Read, Grep, Glob, Bash
 ---
 

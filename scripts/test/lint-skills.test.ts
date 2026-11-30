@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parseFrontmatter } from '../frontmatter.ts';
-import { formatProblem, lintAgent, lintPlugin, lintSkill, main } from '../lint-skills.ts';
+import { formatProblem, lintAgent, lintPlugin, lintSkill, main, plainValueProblem } from '../lint-skills.ts';
 import { SLOW, cleanupTmp, runNode, tmpDir, writeTree } from './helpers.ts';
 
 cleanupTmp();
@@ -172,5 +172,22 @@ describe('main and CLI', () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /description is required/);
     assert.equal(runNode(script, []).status, 0);
+  });
+});
+
+describe('frontmatter values that are not valid YAML', () => {
+  it('flags an unquoted description holding ": " or " #" in skills and agents; quoted or plain ones pass', () => {
+    const dir = tmpDir();
+    writeTree(dir, {
+      'agents/bad.md': '---\nname: bad\ndescription: Reviewer, spec lens: checks things\ntools: Read\n---\nbody\n',
+      'agents/good.md': '---\nname: good\ndescription: "Reviewer, spec lens: checks things"\ntools: Read\n---\nbody\n',
+      'skills/bad/SKILL.md': '---\nname: bad\ndescription: does x # and y\ndisable-model-invocation: true\n---\nbody\n',
+    });
+    assert.match(lintAgent(join(dir, 'agents', 'bad.md')).map((p) => p.message).join(), /not valid YAML/);
+    assert.deepEqual(lintAgent(join(dir, 'agents', 'good.md')), []);
+    assert.match(lintSkill(join(dir, 'skills', 'bad'), dir).map((p) => p.message).join(), /not valid YAML/);
+    assert.equal(plainValueProblem('description: a: b', undefined, 'description'), null);
+    assert.equal(plainValueProblem('x', 5, 'description'), null);
+    for (const ok of ["description: 'a: b'", 'description: >', 'description: |', 'description: plain words, no colon space']) assert.equal(plainValueProblem(ok, 1, 'description'), null, ok);
   });
 });

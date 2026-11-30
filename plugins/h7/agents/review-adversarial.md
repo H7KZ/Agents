@@ -1,6 +1,6 @@
 ---
 name: review-adversarial
-description: Read-only h7 reviewer, adversarial lens: tries to break the changed code with hostile, malformed, empty, huge or concurrent input, partial failure and platform differences. Spawned only by /h7:review; returns findings proven by a command and its output.
+description: "Read-only h7 reviewer, adversarial lens: tries to break the changed code with hostile, malformed, empty, huge or concurrent input, partial failure and platform differences. Spawned only by /h7:review; returns findings proven by a command and its output."
 tools: Read, Grep, Glob, Bash
 ---
 

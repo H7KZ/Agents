@@ -1,6 +1,6 @@
 ---
 name: review-test-quality
-description: Read-only h7 reviewer, test-quality lens: checks that the new and changed tests would catch a regression (real assertions, real subject, edge cases, no flakiness) rather than only raising coverage. Spawned only by /h7:review; returns findings proven by a command and its output.
+description: "Read-only h7 reviewer, test-quality lens: checks that the new and changed tests would catch a regression (real assertions, real subject, edge cases, no flakiness) rather than only raising coverage. Spawned only by /h7:review; returns findings proven by a command and its output."
 tools: Read, Grep, Glob, Bash
 ---
 

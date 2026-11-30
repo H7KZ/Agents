@@ -13,6 +13,17 @@ const MAX_DESCRIPTION = 1024;
 const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 const FRONTMATTER_MESSAGE = 'frontmatter must start on line 1 with --- and be closed with ---';
 
+/**
+ * A plain (unquoted) YAML value holding ': ' or ' #' does not parse as one string: Claude Code then loads the file with empty metadata,
+ * silently dropping name, description and the tools restriction. Such values must be quoted.
+ */
+export function plainValueProblem(text: string, line: number | undefined, key: string): string | null {
+  if (line === undefined) return null;
+  const raw = (text.split(/\r?\n/)[line - 1] ?? '').slice(key.length + 1).trim();
+  if (/^["'>|]/.test(raw) || !/: | #/.test(raw)) return null;
+  return `${key} holds ": " or " #" unquoted, which is not valid YAML (the whole frontmatter is dropped at runtime): wrap it in double quotes`;
+}
+
 function isDir(path: string): boolean {
   return existsSync(path) && statSync(path).isDirectory();
 }
@@ -72,6 +83,8 @@ export function lintSkill(skillDir: string, pluginDir: string): Problem[] {
     return problems;
   }
   const at = (key: string): number => fm.lines.get(key) ?? 1;
+  const unsafe = plainValueProblem(text, fm.lines.get('description'), 'description');
+  if (unsafe !== null) problems.push({ file, line: at('description'), message: unsafe });
   const name = fm.fields.get('name') ?? '';
   if (name !== basename(skillDir)) {
     problems.push({ file, line: at('name'), message: `name must equal directory name "${basename(skillDir)}", got "${name}"` });
@@ -90,9 +103,12 @@ export function lintSkill(skillDir: string, pluginDir: string): Problem[] {
 }
 
 export function lintAgent(file: string): Problem[] {
-  const fm = parseFrontmatter(readFileSync(file, 'utf8'));
+  const text = readFileSync(file, 'utf8');
+  const fm = parseFrontmatter(text);
   if (!fm) return [{ file, line: 1, message: FRONTMATTER_MESSAGE }];
   const problems: Problem[] = [];
+  const unsafe = plainValueProblem(text, fm.lines.get('description'), 'description');
+  if (unsafe !== null) problems.push({ file, line: fm.lines.get('description') ?? 1, message: unsafe });
   for (const key of ['name', 'description']) {
     if ((fm.fields.get(key) ?? '') === '') {
       problems.push({ file, line: fm.lines.get(key) ?? 1, message: `${key} is required` });

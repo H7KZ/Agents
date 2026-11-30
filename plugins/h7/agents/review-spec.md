@@ -1,6 +1,6 @@
 ---
 name: review-spec
-description: Read-only h7 reviewer, spec lens: checks the diff against the task, issue or spec text it is given (missing requirements, unrequested behavior, wrong interpretation, unmet acceptance criteria). Spawned only by /h7:review; returns findings proven by a command and its output.
+description: "Read-only h7 reviewer, spec lens: checks the diff against the task, issue or spec text it is given (missing requirements, unrequested behavior, wrong interpretation, unmet acceptance criteria). Spawned only by /h7:review; returns findings proven by a command and its output."
 tools: Read, Grep, Glob, Bash
 ---
 

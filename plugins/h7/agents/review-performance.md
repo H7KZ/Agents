@@ -1,6 +1,6 @@
 ---
 name: review-performance
-description: Read-only h7 reviewer, performance lens: checks the diff for algorithmic blowups, repeated work, unbounded memory, blocking I/O on hot paths and N+1 patterns. Spawned only by /h7:review; returns findings proven by a command and its output.
+description: "Read-only h7 reviewer, performance lens: checks the diff for algorithmic blowups, repeated work, unbounded memory, blocking I/O on hot paths and N+1 patterns. Spawned only by /h7:review; returns findings proven by a command and its output."
 tools: Read, Grep, Glob, Bash
 ---
 

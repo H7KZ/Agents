@@ -1,6 +1,6 @@
 ---
 name: review-standards
-description: Read-only h7 reviewer, standards lens: checks the diff against the repo's own written rules (AGENTS.md, CLAUDE.md, CONTEXT.md, verification.md, lint and type config, commit convention). Spawned only by /h7:review; returns findings proven by a command and its output.
+description: "Read-only h7 reviewer, standards lens: checks the diff against the repo's own written rules (AGENTS.md, CLAUDE.md, CONTEXT.md, verification.md, lint and type config, commit convention). Spawned only by /h7:review; returns findings proven by a command and its output."
 tools: Read, Grep, Glob, Bash
 ---
 
