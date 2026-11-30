@@ -15,7 +15,7 @@ export interface GateResult {
 const ALLOW: GateResult = { stdout: '', stderr: '' };
 
 /**
- * Stop hook for /h7:work and /h7:ship. Blocks stopping while `.h7/verify.json` lists unfinished layers.
+ * Stop hook for /h7:ship (and /h7:verify runs). Blocks stopping while `.h7/verify.json` lists unfinished layers.
  * Fails open on every internal problem (bad input, malformed state, write failure): a broken gate must
  * never trap the session. Ignores stop_hook_active (true on every continuation a Stop hook caused, so honoring
  * it would block only once); MAX_BLOCKS and STALE_MS bound it instead.

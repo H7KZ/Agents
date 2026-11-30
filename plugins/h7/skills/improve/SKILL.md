@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # h7 improve
 
-`/h7:improve` is the queue for improving h7 itself (skills, scripts, guard rules, docs). Other repos' checks go through `/h7:retro`; a gap in h7 found there, or during `/h7:work`, is queued here instead of being fixed on the spot. Usage: `/h7:improve` (review the queue), `/h7:improve add <idea>`, `/h7:improve implement <id>`.
+`/h7:improve` is the queue for improving h7 itself (skills, scripts, guard rules, docs). Other repos' checks go through `/h7:retro`; a gap in h7 found there, or during `/h7:goal`, is queued here instead of being fixed on the spot. Usage: `/h7:improve` (review the queue), `/h7:improve add <idea>`, `/h7:improve implement <id>`.
 
 ## Hard rules
 

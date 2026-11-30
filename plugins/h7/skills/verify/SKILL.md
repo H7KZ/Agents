@@ -109,7 +109,7 @@ Run `verify-state.ts check`, then report briefly:
 
 ## Stop gate
 
-`/h7:work` and `/h7:ship` register the gate in their own frontmatter, never globally and never in `/h7:verify`:
+`/h7:ship` registers the gate in its own frontmatter (`/h7:goal` registers its own goal gate), never globally and never in `/h7:verify`:
 
 ```yaml
 hooks:

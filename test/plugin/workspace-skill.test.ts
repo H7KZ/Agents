@@ -7,7 +7,7 @@ const read = (name: string): string => readFileSync(join(import.meta.dirname, '.
 
 describe('workspace mode in the skills', () => {
   it('every skill that keeps state or settings sends the agent to workspace.ts show', () => {
-    for (const name of ['setup', 'verify', 'work', 'ship', 'review', 'retro']) assert.match(read(name), /scripts\/workspace\.ts" show/, name);
+    for (const name of ['setup', 'verify', 'goal', 'ship', 'review', 'retro']) assert.match(read(name), /scripts\/workspace\.ts" show/, name);
   });
 
   it('setup makes no branch or commit and writes workspace files in workspace mode', () => {

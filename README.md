@@ -59,7 +59,7 @@ Then journals, verify and review state and CI watcher state live in `<workspace>
 | `/h7:verify` | Run the testing bar scoped to the change (diff coverage, mutation, edge cases, e2e); records `.h7/verify.json` |
 | `/h7:review` | Fresh-context lens reviewers (spec, standards, adversarial, security, performance, test quality, architecture); only reproduced findings survive |
 | `/h7:ship` | Commit story, PR body, CI watcher (READY / WAITING / BLOCKED); never merges unless the repo opts in |
-| `/h7:work` | Driver: research, grill, implement, verify, review, loop, ship, with a run journal in `.h7/runs` |
+| `/h7:goal` | Autonomous driver: frozen done criteria with proof commands h7 runs itself, one confirmation only for risky goals, small proven steps, computed DONE / NOT DONE report, ship by risk class |
 | `/h7:retro` | Turn corrections into proposed checks; you approve row by row |
 | `/h7:improve` | Work the improvement queue in `~/.h7/proposals` |
 | `/h7:formal-create`, `/h7:formal-maintain` | Opt-in TLA+/statechart models and drift checks |
@@ -68,7 +68,7 @@ Full reference, workflow diagram and recommended workflows: **[docs/guide.md](do
 
 ```mermaid
 flowchart LR
-    D["/h7:doctor"] --> S["/h7:setup"] --> W["/h7:work"]
+    D["/h7:doctor"] --> S["/h7:setup"] --> W["/h7:goal"]
     W --> V["/h7:verify"] --> R["/h7:review"] --> SH["/h7:ship"]
     V -->|fail| W
     R -->|findings| W
@@ -77,7 +77,7 @@ flowchart LR
 ```
 
 All skills are user-invoked only (`disable-model-invocation: true`); nothing auto-triggers. Run `/h7:setup` in a repo
-before `/h7:work`. Runner minutes: CI runs 3 cells; run `npm run mutation` locally before merging.
+before `/h7:goal` (it also works without setup: the check command comes from `package.json` or a Makefile). Runner minutes: CI runs 3 cells; run `npm run mutation` locally before merging.
 
 ## Always-on safety guard
 
@@ -94,7 +94,7 @@ choice always wins over the session mode).
 
 **Destructive git on a dirty tree is snapshotted, then allowed** (every mode). `reset --hard`, `checkout -- .`, `restore`, `clean` and friends first save tracked changes plus untracked non-ignored files as a commit on `refs/h7/backup/<UTC time>-<n>` (temporary index; your worktree and index are untouched; last 20 kept) and print the ref with `git restore --source=<ref> --worktree -- .`. If the snapshot fails, or `clean -x` would delete ignored files, the command stays blocked.
 
-**Unattended runs** (`/h7:work` started with `--unattended`, or `H7_UNATTENDED=1`): the guard turns would-be prompts into an immediate deny ("park it, journal it, continue with other work") so a run never stalls on a human. Stricter only: your explicit ask mode (`allow`/`deny`), bypass-derived allow and hard blocks are never changed, and a later `start` cannot drop the flag. Things that need a human are recorded with `run-journal.ts park` and reported at the end (PushNotification when available) with the resume command.
+**Unattended runs** (every `/h7:goal` run after `begin`, `run-journal.ts start --unattended`, or `H7_UNATTENDED=1`): the guard turns would-be prompts into an immediate deny ("park it, journal it, continue with other work") so a run never stalls on a human. Stricter only: your explicit ask mode (`allow`/`deny`), bypass-derived allow and hard blocks are never changed, and a later `start` cannot drop the flag. Things that need a human are recorded with `run-journal.ts park` and reported at the end (PushNotification when available) with the resume command. Some actions are asked attended and blocked unattended under any ask or permission mode: MCP tools with an external effect (send, post, pay, create, delete...), infra changes (terraform/tofu apply, pulumi up), production targets (prod contexts, PROD variables, remote databases), and deleting files that existed before the goal began.
 
 It is a safety floor against agent accidents, not a sandbox: anything it cannot resolve statically asks
 (git failing or missing, piping into a shell, `xargs`, `iex`, variable command words or delete targets, git aliases,

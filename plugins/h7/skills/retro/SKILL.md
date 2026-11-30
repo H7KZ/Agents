@@ -49,7 +49,7 @@ For each class, decide the strongest enforcer that exists or could exist in this
 | `kind` | `architecture`, `types`, `lint`, `test` or `prose`. |
 | `evidence` | The past mistake: run id and event, commit hash, finding id, or the session correction, plus the command that fails on it. |
 
-Each cell is one line of at most 300 characters. If a check needs code (a lint rule, a test), build it now on the feature branch with the failing-first discipline of `/h7:work` step 3 and keep it in its own commit with its row; do not leave a row pointing at a check that does not exist.
+Each cell is one line of at most 300 characters. If a check needs code (a lint rule, a test), build it now on the feature branch with the failing-first discipline of `/h7:goal` step 3 and keep it in its own commit with its row; do not leave a row pointing at a check that does not exist.
 
 Store the draft:
 

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # h7 formal-create
 
-`/h7:formal-create [component]` builds one model under `docs/formal/<name>/` for a component of the target repo. Run inside that repo, on a feature branch. Formal checks are opt-in (decision 9 in `docs/design.md`): `/h7:work` may propose one, the user decides. Keeping an existing model honest is `/h7:formal-maintain`.
+`/h7:formal-create [component]` builds one model under `docs/formal/<name>/` for a component of the target repo. Run inside that repo, on a feature branch. Formal checks are opt-in (decision 9 in `docs/design.md`): `/h7:goal` may propose one (parked for the user), the user decides. Keeping an existing model honest is `/h7:formal-maintain`.
 
 ## Hard rules
 
