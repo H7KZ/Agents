@@ -167,3 +167,11 @@ describe('goal records through file tools, exactly', () => {
     assert.deepEqual([entry.decision, entry.rule], ['block', 'goal-records']);
   });
 });
+
+describe('MCP calls log a usable cwd', () => {
+  it('a non-string cwd logs the fallback cwd', () => {
+    guard({ cwd: 5, tool_name: 'mcp__srv__send_email' });
+    const entry = JSON.parse(readFileSync(join(home, '.h7', 'guard.log'), 'utf8').trim().split('\n').at(-1) as string) as Record<string, unknown>;
+    assert.equal(entry.cwd, '/fallback');
+  });
+});
