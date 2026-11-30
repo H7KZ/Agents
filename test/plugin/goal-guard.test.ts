@@ -119,3 +119,9 @@ describe('goal records behind braces and verb spellings', () => {
     assert.equal(shell('echo {a,b} > out.txt').code, 0);
   });
 });
+
+describe('.h7 inside braces', () => {
+  it('{a,.h7} and .h7 next to braces or globs count', () => {
+    for (const command of ['rm -rf {a,.h7}', 'rm -rf x{,.h7}', 'touch {.h7,x}/goal', 'cp a .h7*']) assert.match(shell(command).stderr, /\[goal-records\]/, command);
+  });
+});

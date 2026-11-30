@@ -85,6 +85,17 @@ describe('database host lists and conninfo spacing', () => {
 describe('database URL userinfo', () => {
   it('a ? or # in the password does not end the authority early', () => {
     for (const command of ['psql "postgres://u:p?x@db.example.com/x"', 'psql "postgres://u:p#x@db.example.com/x"']) assert.equal(ruleOf(command), 'ask:production-target', command);
-    assert.equal(ruleOf('psql "postgres://u:p?x@localhost/x"'), null);
+    // Ambiguous userinfo (? before @) fails closed even toward localhost: one reading is the remote-looking u:p.
+    assert.equal(ruleOf('psql "postgres://u:p?x@localhost/x"'), 'ask:production-target');
+  });
+});
+
+describe('database URL readings', () => {
+  it('flags when any reading of an ambiguous userinfo is remote, decodes percent escapes, never trusts %', () => {
+    for (const command of ['psql "postgres://u@db.example.com@localhost/x"', 'psql "postgres://db.example.com?@localhost/x"', 'psql "postgres://u@db%2Eexample%2Ecom/x"', 'psql "postgres://u@%zz/x"']) {
+      assert.equal(ruleOf(command), 'ask:production-target', command);
+    }
+    for (const command of ['psql "postgres://u:p@localhost/x"', 'psql "postgres://localhost/x"', 'psql "postgres://u@db/x"']) assert.equal(ruleOf(command), null, command);
+    assert.ok(!isLocalHost('%zz'));
   });
 });

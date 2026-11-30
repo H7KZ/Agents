@@ -51,16 +51,39 @@ export function isLocalHost(host: string): boolean {
   // Strip a port only from a name or IPv4 host (one colon at most); a bare IPv6 address keeps its colons.
   const bare = (lower.match(/:/g) ?? []).length > 1 ? lower : lower.replace(/:\d+$/, '');
   // A single-label name is a compose or dev-container service; a purely numeric or hex one is an address in disguise, so not local.
-  return LOCAL_HOSTS.has(bare) || (!bare.includes('.') && !bare.includes(':') && !/^(?:\d+|0x[0-9a-f]+)$/.test(bare));
+  return LOCAL_HOSTS.has(bare) || (!/[.:%]/.test(bare) && !/^(?:\d+|0x[0-9a-f]+)$/.test(bare));
 }
 
 /** Hosts named in one argument: a URL's authority, and host= or hostaddr= in a URL query or a conninfo string. */
 function hostsIn(text: string): string[] {
   // libpq allows spaces around = in conninfo; every value may list several hosts.
   const values = [...text.matchAll(/(?:^|[\s?&])(?:host|hostaddr)\s*=\s*([^\s&]*)/gi)].map((m) => m[1] as string);
-  // Userinfo runs to the last @ before the first / (as libpq reads it), so ? or # inside a password cannot end the authority early.
-  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/]*@)?([^/?#]*)/i.exec(text);
-  return [...(url === null ? [] : [url[1] as string]), ...values].flatMap(splitHosts);
+  return [...urlHosts(text), ...values].map(decoded).flatMap(splitHosts);
+}
+
+/**
+ * Every plausible reading of a URL's host: after the last @ and after the first @ before the first /, and with no userinfo at all. Clients
+ * disagree on where userinfo ends when it holds @, ? or #, so the rule flags the command when any reading is not local.
+ */
+function urlHosts(text: string): string[] {
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(text);
+  if (scheme === null) return [];
+  const authority = text.slice(scheme[0].length).split('/')[0] as string;
+  const cut = (s: string): string => s.split(/[?#]/)[0] as string;
+  const at = authority.lastIndexOf('@');
+  const last = cut(authority.slice(at + 1));
+  // Only an ambiguous userinfo (several @, or ? or # before the last @) gets the other readings.
+  const ambiguous = at !== authority.indexOf('@') || /[?#]/.test(authority.slice(0, Math.max(0, at)));
+  return ambiguous ? [...new Set([last, cut(authority.slice(authority.indexOf('@') + 1)), cut(authority.split('@')[0] as string)])] : [last];
+}
+
+/** Percent-decoded; anything that does not decode keeps a % and so never reads as local. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return `%${text}`;
+  }
 }
 
 /** A comma-separated host list into hosts; `[ipv6]:port` keeps only the bracketed address. */
