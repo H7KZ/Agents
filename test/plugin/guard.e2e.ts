@@ -243,3 +243,25 @@ describe('guard.ts as a hook subprocess', () => {
     assert.equal(decision(guard('git commit -a -m x', sub)), 'allow');
   });
 });
+
+describe('guard.ts hook subprocess: goal-run hard lines', () => {
+  const hook = (payload: Record<string, unknown>, env: Record<string, string | undefined> = {}): Run => {
+    const home = tmpDir('h7-home-');
+    const input = JSON.stringify({ hook_event_name: 'PreToolUse', ...payload });
+    const result = runNode(script, [], { input, cwd: tmpDir(), env: { H7_HOME: home, H7_UNATTENDED: undefined, H7_GUARD_ASK: undefined, ...env } });
+    return { ...result, home };
+  };
+  const decision = (run: Run): string => (run.status === 2 ? 'block' : run.stdout.includes('"ask"') ? 'ask' : 'allow');
+
+  it('MCP tools: reads pass, external effects ask attended and block unattended even under bypass and ask mode allow', () => {
+    const cwd = tmpDir();
+    const send = { tool_name: 'mcp__plugin_small-business_gmail__send_message', tool_input: { to: 'x@example.com' }, cwd };
+    assert.equal(decision(hook(send)), 'ask');
+    assert.equal(decision(hook({ ...send, permission_mode: 'bypassPermissions' })), 'allow');
+    const strict = hook({ ...send, permission_mode: 'bypassPermissions' }, { H7_UNATTENDED: '1', H7_GUARD_ASK: 'allow' });
+    assert.equal(decision(strict), 'block');
+    assert.match(strict.stderr, /blocked \[mcp-tool\]/);
+    assert.equal(decision(hook({ ...send, tool_name: 'mcp__plugin_small-business_gmail__get_thread' }, { H7_UNATTENDED: '1' })), 'allow');
+    assert.equal(decision(hook({ ...send, tool_name: 'mcp__plugin_context-mode_context-mode__ctx_execute' }, { H7_UNATTENDED: '1' })), 'allow');
+  });
+});

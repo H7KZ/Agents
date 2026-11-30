@@ -201,7 +201,8 @@ describe('hooks.json', () => {
     const file = join(import.meta.dirname, '..', '..', 'plugins', 'h7', 'hooks', 'hooks.json');
     const config = JSON.parse(readFileSync(file, 'utf8'));
     const [entry] = config.hooks.PreToolUse;
-    assert.equal(entry.matcher, 'Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit');
+    assert.equal(entry.matcher, 'Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|mcp__.*');
+    for (const tool of ['mcp__plugin_small-business_gmail__send_message', 'mcp__x__y', 'Bash', 'Write']) assert.ok(new RegExp(`^(?:${entry.matcher})$`).test(tool), tool);
     assert.deepEqual(entry.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/scripts/guard.ts'] }]);
   });
 });

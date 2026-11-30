@@ -1,6 +1,7 @@
 import { assignmentsOf, nestedScript, parseSimple, wslCall, type Simple } from './command.ts';
 import { evaluateDelete, evaluateFind, isDeleter } from './rules-delete.ts';
 import { evaluateDeploy } from './rules-deploy.ts';
+import { evaluateBaseline, isBaselineCommand } from './rules-baseline.ts';
 import { aliasDefinitions, applyGitEffects, evaluateGit, parseGitCall, type GitCall } from './rules-git.ts';
 import { evaluateIndirection, type Flow } from './rules-indirect.ts';
 import { tokenize, type Dialect } from './tokenize.ts';
@@ -78,6 +79,13 @@ function evaluateSimple(simple: Simple, state: ScanState, ctx: Ctx, flow: Flow, 
   // The ask is added alongside the normal rules, so a block still wins in pickDecision.
   if ((isDeleter(simple.name) || simple.name === 'find') && state.cwdUnknown === true && relativeTarget(simple)) {
     found.push(unresolvedCwd(`${simple.name} with a relative path`));
+  }
+  // Files that existed before a goal run began (decision 10 of ADR 0016); alongside the other delete rules, a block still wins.
+  if (isBaselineCommand(simple.name)) {
+    for (const cwd of cwds) {
+      const decision = evaluateBaseline(simple, cwd, ctx);
+      if (decision) found.push(decision);
+    }
   }
   if (simple.name === 'git') {
     found.push(...gitDecisions(simple, state, ctx, scanNested));

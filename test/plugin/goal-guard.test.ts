@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import fc from 'fast-check';
+import { run, type GuardIo } from '../../plugins/h7/scripts/guard-core.ts';
+import type { Runner } from '../../plugins/h7/scripts/git.ts';
+import { cleanupTmp, runs, tmpDir } from '../../scripts/test/helpers.ts';
+import { repoDisk } from './support.ts';
+
+cleanupTmp();
+
+const runner: Runner = (args) => (args[0] === 'rev-parse' ? { status: 0, stdout: '/repo\n' } : { status: 128, stdout: '' });
+const home = tmpDir('h7-goal-guard-');
+
+function guard(input: object, env: Record<string, string> = {}, platform: 'posix' | 'win32' = 'posix'): { code: number; stdout: string; stderr: string } {
+  const stdin = JSON.stringify({ cwd: '/repo', ...input });
+  const io: GuardIo = { stdin, env: { H7_HOME: home, ...env }, platform, runner, realpath: (p) => p, disk: repoDisk, homedir: home, tmpdir: '/nonexistent-tmp', fallbackCwd: '/fallback', now: () => new Date('2026-11-30T10:00:00.000Z') };
+  return run(stdin, io.env, io);
+}
+
+const file = (tool: string, target: string, platform: 'posix' | 'win32' = 'posix') => guard({ tool_name: tool, tool_input: { file_path: target } }, {}, platform);
+const shell = (command: string, tool = 'Bash', env: Record<string, string> = {}) => guard({ tool_name: tool, tool_input: { command } }, env);
+
+describe('goal records are written only by goal.ts', () => {
+  it('blocks file tools on anything under .h7/goal and on goal record names in a workspace state dir', () => {
+    for (const target of ['/repo/.h7/goal/evidence.json', '.h7/goal/criteria.json', '/repo/.h7/goal', '/repo/.h7/goal/logs/x.log', '/state/r/goal/baseline.json', '/state/r/goal/integrity-allow.json', '/state/r/goal/gate.json']) {
+      for (const tool of ['Write', 'Edit', 'MultiEdit']) {
+        const r = file(tool, target);
+        assert.equal(r.code, 2, `${tool} ${target}`);
+        assert.match(r.stderr, /^h7 guard blocked \[goal-records\]: goal records .* written only by goal.ts/);
+      }
+    }
+    const win = file('Write', 'C:\\repo\\.h7\\goal\\evidence.json', 'win32');
+    assert.equal(win.code, 2);
+    for (const target of ['/repo/src/goal/criteria.ts', '/repo/.h7/goals.md', '/repo/docs/goal.md', '/repo/goal/criteria.json.bak']) assert.equal(file('Write', target).code, 0, target);
+  });
+
+  it('blocks shell writes that name the records, lets reads through', () => {
+    for (const command of ['echo {} > .h7/goal/evidence.json', 'rm -rf .h7/goal', "cp x '.h7/goal/criteria.json'", 'sed -i s/a/b/ state/goal/baseline.json', 'node -e "fs.writeFileSync(\'goal/evidence.json\',1)"', 'Set-Content .h7\\goal\\criteria.json x']) {
+      const r = shell(command);
+      assert.equal(r.code, 2, command);
+      assert.match(r.stderr, /\[goal-records\]/, command);
+    }
+    for (const command of ['cat .h7/goal/evidence.json', 'grep passed .h7/goal/evidence.json', 'node scripts/goal.ts prove --all', 'node scripts/goal.ts done', 'ls .h7/goals']) assert.equal(shell(command).code, 0, command);
+  });
+});
+
+describe('confirm and config --set are the person\'s', () => {
+  it('blocks the agent running them, however quoted, attended or not', () => {
+    for (const command of [
+      'node goal.ts confirm',
+      'node "${CLAUDE_PLUGIN_ROOT}/scripts/goal.ts" confirm',
+      "node scripts/go'al'.ts 'con'firm",
+      'node scripts/GOAL.TS CONFIRM',
+      'node goal.ts config --set {"check":"x"}',
+      'node goal.ts config --set=x',
+      'cd x && node ./goal.ts confirm',
+    ]) {
+      const r = shell(command);
+      assert.equal(r.code, 2, command);
+      assert.match(r.stderr, /^h7 guard blocked \[goal-human\]: .*prefix it with ! in the prompt/, command);
+    }
+    assert.equal(shell('node goal.ts confirm', 'PowerShell', { H7_GUARD_ASK: 'allow' }).code, 2);
+    for (const command of ['node goal.ts config', 'node goal.ts show', 'node goal.ts init --task "confirm the config"', 'node other.ts confirm']) {
+      const r = shell(command);
+      assert.equal(r.code === 2 && /goal-human/.test(r.stderr), command.includes('init') ? true : false, command);
+    }
+  });
+
+  it('property: any quoting of goal.ts confirm is blocked', () => {
+    const quote = fc.constantFrom('', '"', "'", '\\', '^', '`');
+    fc.assert(
+      fc.property(quote, quote, quote, (a, b, c) => {
+        assert.equal(shell(`node go${a}al.ts con${b}fi${c}rm`).code, 2);
+      }),
+      { numRuns: runs(100) },
+    );
+  });
+});
+
+describe('goal blocks when the guard log cannot be written', () => {
+  it('still blocks and says the log failed', () => {
+    const notADir = join(tmpDir('h7-goal-guard-log-'), 'file');
+    writeFileSync(notADir, 'x');
+    const stdin = JSON.stringify({ cwd: '/repo', tool_name: 'Write', tool_input: { file_path: '/repo/.h7/goal/evidence.json' } });
+    const r = run(stdin, { H7_HOME: notADir }, { platform: 'posix', runner, realpath: (p) => p, disk: repoDisk, homedir: notADir, tmpdir: '/nonexistent-tmp', fallbackCwd: '/fallback', now: () => new Date('2026-11-30T10:00:00.000Z') });
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /\[goal-records\].*\(could not write guard log: /);
+  });
+});

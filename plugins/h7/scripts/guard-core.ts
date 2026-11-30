@@ -7,6 +7,7 @@ import { appendDisabledOnce, appendLog, type LogEntry } from './log.ts';
 import { makePaths, type Realpath } from './paths.ts';
 import { isReadOnly } from './readonly-command.ts';
 import { withScratch } from './workspace.ts';
+import { classifyMcpTool } from './rules-mcp.ts';
 import { pickDecision, scan } from './scan.ts';
 import { takeSnapshot } from './snapshot.ts';
 import { newState, IGNORED_LOSS, type Ctx, type Decision } from './types.ts';
@@ -121,6 +122,23 @@ const TRUST_COMMAND = (text: string): boolean => {
   const plain = text.replace(/["'`\\^]/g, '').toLowerCase();
   return /workspace\s*\.\s*ts/.test(plain) && /\btrust\b/.test(plain);
 };
+// Goal records (criteria, evidence, deletion baseline, gate state, integrity allow-list) are written only by goal.ts, attended or not (ADR 0016).
+// The path form covers repo mode (.h7/goal) and, by file name, a workspace state dir anywhere.
+const GOAL_PATH = /[\\/]\.h7[\\/]goal(?:[\\/]|$)|[\\/]goal[\\/](?:criteria|evidence|baseline|gate|integrity-allow)\.json$/i;
+const GOAL_MENTION = /\.h7[\\/]+["']?goal(?![\w.-])|goal[\\/]+["']?(?:criteria|evidence|baseline|gate|integrity-allow)["']?\.json/i;
+const GOAL_REASON = 'goal records (criteria, evidence, baseline, integrity allow-list) are written only by goal.ts; never edit them by hand';
+// Confirming a risky goal and changing the machine config are the person's decisions: the agent never runs them. The person types
+// `! node <plugin>/scripts/goal.ts confirm` (or config --set) in the prompt; that runs outside the tool hooks.
+const GOAL_HUMAN = (text: string): boolean => {
+  const plain = text.replace(/["'`\\^]/g, '').toLowerCase();
+  return /goal\s*\.\s*ts/.test(plain) && (/\bconfirm\b/.test(plain) || (/\bconfig\b/.test(plain) && /--set\b/.test(plain)));
+};
+const GOAL_HUMAN_REASON = 'confirming a goal and changing the goal config are the user\'s decisions: ask the user to run that goal.ts command themselves (prefix it with ! in the prompt)';
+
+function goalBlock(rule: string, reason: string, logError: string | null): GuardResult {
+  return { code: 2, stdout: '', stderr: `h7 guard blocked [${rule}]: ${reason}${logError === null ? '' : ` (could not write guard log: ${logError})`}\n` };
+}
+
 const MARKER_REASON =
   'The h7 workspace marker (.h7-workspace.json) is guard policy: its scratch list widens what deletes may touch and it sets ship defaults. Agents must not change it. Ask the user to edit it.';
 const CONFIG_REASON =
@@ -210,12 +228,20 @@ export function run(stdinText: string, env: Record<string, string | undefined>, 
         const logError = appendLog(home, entry('block', 'workspace-marker', target, base));
         return markerBlock(logError === null ? '' : ` (could not write guard log: ${logError})`);
       }
+      if (GOAL_PATH.test(resolved) || GOAL_PATH.test(target)) return goalBlock('goal-records', GOAL_REASON, appendLog(home, entry('block', 'goal-records', target, base)));
       if (!paths.isInside(dir, resolved) && !CONFIG_NAME.test(target)) {
         if (!RUNS_PATH.test(resolved) || !isUnattended(env, base, probe)) return ALLOW;
         return journalBlock(appendLog(home, entry('block', 'unattended-journal', target, base)));
       }
       const logError = appendLog(home, entry('block', 'guard-config', target, cwd));
       return configBlock(logError === null ? '' : ` (could not write guard log: ${logError})`);
+    }
+    if (typeof input.tool_name === 'string' && input.tool_name.startsWith('mcp__')) {
+      cwd = typeof input.cwd === 'string' && input.cwd !== '' ? input.cwd : io.fallbackCwd;
+      command = input.tool_name;
+      const decision = classifyMcpTool(command);
+      if (decision === null) return ALLOW;
+      return respond(decision, appendLog(home, entry(decision.decision, decision.rule, command, cwd)), mode, unattended);
     }
     const text = input.tool_input?.command;
     if ((input.tool_name !== 'Bash' && input.tool_name !== 'PowerShell') || typeof text !== 'string' || text.trim() === '') {
@@ -233,6 +259,8 @@ export function run(stdinText: string, env: Record<string, string | undefined>, 
       return { code: 2, stdout: '', stderr: `h7 guard blocked [workspace-trust]: ${TRUST_REASON}${logError === null ? '' : ` (could not write guard log: ${logError})`}
 ` };
     }
+    if (GOAL_HUMAN(text)) return goalBlock('goal-human', GOAL_HUMAN_REASON, appendLog(home, entry('block', 'goal-human', text, cwd)));
+    if (GOAL_MENTION.test(text) && !isReadOnly(text, dialect)) return goalBlock('goal-records', GOAL_REASON, appendLog(home, entry('block', 'goal-records', text, cwd)));
     if (MARKER_NAME.test(text) && !isReadOnly(text, dialect)) {
       const logError = appendLog(home, entry('block', 'workspace-marker', text, cwd));
       return markerBlock(logError === null ? '' : ` (could not write guard log: ${logError})`);

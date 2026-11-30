@@ -24,7 +24,7 @@ export function isDeleter(name: string): boolean {
   return DELETERS.has(name);
 }
 
-interface Flags {
+export interface Flags {
   recursive: boolean;
   force: boolean;
   cmdRecursive: boolean;
@@ -61,7 +61,7 @@ function isLong(arg: string, full: string): boolean {
   return name.length >= 3 && full.startsWith(name);
 }
 
-function parseDeleteArgs(name: string, argv: string[]): Flags {
+export function parseDeleteArgs(name: string, argv: string[]): Flags {
   const flags: Flags = { recursive: false, force: false, cmdRecursive: false, whatIf: false, targets: [] };
   let literal = false;
   for (let i = 0; i < argv.length; i++) {
