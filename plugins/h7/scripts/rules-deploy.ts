@@ -1,5 +1,5 @@
 import { commandName, parseArgs, type ParsedArgs, type Simple } from './command.ts';
-import { ask, type Decision } from './types.ts';
+import { ask, askOrBlockUnattended, type Decision } from './types.ts';
 
 const RULE = 'deploy-publish';
 const PROTECTED_REF = /^(?:main|master|production|prod|release\/.+)$/;
@@ -22,6 +22,11 @@ const GH_SPEC = {
 
 function guarded(what: string): Decision {
   return ask(RULE, `${what} affects shared or production systems. Confirm with the user before running it.`);
+}
+
+/** Infrastructure changes (apply, destroy, up): asked when attended, never run in an unattended run (see askOrBlockUnattended). */
+function infra(what: string): Decision {
+  return askOrBlockUnattended(RULE, `${what} changes real infrastructure. Confirm with the user before running it.`);
 }
 
 function kubectl(argv: string[]): Decision | null {
@@ -131,7 +136,7 @@ export function evaluateDeploy(simple: Simple): Decision | null {
         : null;
     case 'terraform':
     case 'tofu':
-      return first === 'apply' || first === 'destroy' ? guarded(`${name} ${first}`) : null;
+      return first === 'apply' || first === 'destroy' ? infra(`${name} ${first}`) : null;
     case 'kubectl':
       return kubectl(argv);
     case 'helm':
@@ -151,7 +156,7 @@ export function evaluateDeploy(simple: Simple): Decision | null {
     case 'sls':
       return first === 'deploy' ? guarded(`${name} deploy`) : null;
     case 'pulumi':
-      return first === 'up' || first === 'destroy' ? guarded(`pulumi ${first}`) : null;
+      return first === 'up' || first === 'destroy' ? infra(`pulumi ${first}`) : null;
     case 'gh': {
       const command = `${first} ${second}`;
       if (first === 'api') return ghApi(parseArgs(argv, GH_SPEC));

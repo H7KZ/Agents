@@ -152,6 +152,7 @@ export function scan(command: string, dialect: Dialect, ctx: Ctx, state: ScanSta
   return found;
 }
 
+/** A block wins, then an ask that blocks unattended runs (so it is never hidden behind a plain ask), then the first ask. */
 export function pickDecision(decisions: Decision[]): Decision | null {
-  return decisions.find((d) => d.decision === 'block') ?? decisions[0] ?? null;
+  return decisions.find((d) => d.decision === 'block') ?? decisions.find((d) => d.unattendedBlock === true) ?? decisions[0] ?? null;
 }

@@ -147,6 +147,10 @@ function respond(decision: Decision, logError: string | null, mode: AskMode, una
     return { code: 2, stdout: '', stderr: `h7 guard blocked [${decision.rule}]: ${decision.reason}${note}
 ` };
   }
+  // askOrBlockUnattended: in an unattended run this is a hard block whatever the ask mode (allow, deny, bypass-derived allow included).
+  if (decision.unattendedBlock === true && unattended()) {
+    return { code: 2, stdout: '', stderr: `h7 guard blocked [${decision.rule}]: ${decision.reason} (unattended run: never allowed without a human; park it with run-journal.ts park, continue with other work)${note}\n` };
+  }
   const reason = `h7 guard [${decision.rule}]: ${decision.reason}`;
   // Stricter only: an unattended run turns a prompt into a refusal; allow, deny and bypass-derived allow are never touched.
   return mode === 'prompt' && unattended() ? unattendedResult(reason, note) : askResult(reason, note, mode);

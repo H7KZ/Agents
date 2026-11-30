@@ -8,6 +8,8 @@ export interface Decision {
   reason: string;
   /** The directory the command acts in, resolved per call (-C and cd included); absent when it cannot be trusted. */
   dir?: string;
+  /** Set by askOrBlockUnattended: an ask that is a hard block in an unattended run, whatever the ask mode or permission mode. */
+  unattendedBlock?: true;
 }
 
 export interface TempInfo {
@@ -62,6 +64,15 @@ export function block(rule: string, reason: string): Decision {
 
 export function ask(rule: string, reason: string): Decision {
   return { decision: 'ask', rule, reason };
+}
+
+/**
+ * An ask while a human is there, a BLOCK in an unattended run (H7_UNATTENDED=1 or an unattended run journal). A plain ask can become an allow
+ * (ask mode allow, or a bypassPermissions session); this one cannot while unattended: ask mode allow, deny or bypass never turn it back into an
+ * allow, so a goal run (always unattended) can never take these actions. Attended, it follows the ask mode like any ask. Blocks still win.
+ */
+export function askOrBlockUnattended(rule: string, reason: string): Decision {
+  return { decision: 'ask', rule, reason, unattendedBlock: true };
 }
 
 /** Expands a leading ~ unless the command assigns HOME; variable references always stay unresolved (null). */
