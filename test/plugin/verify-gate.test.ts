@@ -47,14 +47,10 @@ describe('verify gate', () => {
     assert.deepEqual(gate(input(), memoryIo(passing()), NOW), allow);
   });
 
-  it('allows when stop_hook_active is set, without touching the state', () => {
+  it('keeps blocking when stop_hook_active is set: a continuation is not a finished verification', () => {
     const io = memoryIo(freshState(NOW));
-    assert.deepEqual(gate(input({ stop_hook_active: true }), io, NOW), allow);
-    assert.equal(parseState(io.files[file] as string)?.blocks, 0);
-  });
-
-  it('only a literal true counts as stop_hook_active', () => {
-    assert.equal(JSON.parse(gate(input({ stop_hook_active: 'true' }), memoryIo(freshState(NOW)), NOW).stdout).decision, 'block');
+    assert.equal(JSON.parse(gate(input({ stop_hook_active: true }), io, NOW).stdout).decision, 'block');
+    assert.equal(parseState(io.files[file] as string)?.blocks, 1);
   });
 
   it('allows an abandoned run, but not one just inside the window', () => {

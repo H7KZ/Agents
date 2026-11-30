@@ -120,4 +120,4 @@ hooks:
           args: ["${CLAUDE_PLUGIN_ROOT}/scripts/verify-gate.ts"]
 ```
 
-It blocks stopping while `.h7/verify.json` has a `pending` or `fail` layer, or an `na` without a reason. It allows when `stop_hook_active` is set, after 5 blocks, for a state older than 12 hours, and on any internal error. Delete `.h7/verify.json` to abandon a run.
+It blocks stopping while `.h7/verify.json` has a `pending` or `fail` layer, or an `na` without a reason. It keeps blocking when `stop_hook_active` is set (that flag is true on every continuation a Stop hook caused) and allows after 5 blocks, for a state older than 12 hours, and on any internal error. Delete `.h7/verify.json` to abandon a run.

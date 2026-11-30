@@ -70,7 +70,7 @@ scripts/                          repo tooling: lint-skills.ts, check-manifests.
 | Zero deps in plugin, `node:`-only runtime imports, exec-form hooks | `scripts/check-manifests.ts` |
 | Doctor reports dev vs marketplace mode, never both | `test/plugin/doctor.test.ts` |
 | `/h7:verify` scopes the bar to the change: files and line ranges vs merge base, diff line and branch coverage from lcov, global-drop check | `test/plugin/verify-scope.test.ts`, `diff-coverage.test.ts`, `verify-skill.test.ts` |
-| Stop gate blocks only while `.h7/verify.json` is incomplete; fails open on internal errors, honors `stop_hook_active`, caps its own blocks; registered by work/ship frontmatter only, never in `hooks.json` | `test/plugin/verify-gate.test.ts`, `verify-state.test.ts`, `verify-skill.test.ts` |
+| Stop gate blocks only while `.h7/verify.json` is incomplete; fails open on internal errors, ignores `stop_hook_active`, caps its own blocks (5, 12 h); registered by work/ship frontmatter only, never in `hooks.json` | `test/plugin/verify-gate.test.ts`, `verify-state.test.ts`, `verify-skill.test.ts` |
 | Repo-configured textconv and attribute drivers never run in h7 diffs | `test/plugin/verify-scope.test.ts`, `git.test.ts` |
 | Review agents: one per lens, tools exactly `Read, Grep, Glob, Bash` (no Write/Edit/MultiEdit/NotebookEdit), name and description, spawned only by `/h7:review`, report format the findings parser accepts | `scripts/lint-skills.ts`, `test/plugin/review-agents.test.ts` |
 | A review finding survives only with a reproducing command and its output (unproven dropped, duplicates merged, ranked); the parent keeps only reproduced ids | `test/plugin/review-findings.test.ts`, `review-skill.test.ts` |

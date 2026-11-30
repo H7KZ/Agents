@@ -17,12 +17,12 @@ const ALLOW: GateResult = { stdout: '', stderr: '' };
 /**
  * Stop hook for /h7:work and /h7:ship. Blocks stopping while `.h7/verify.json` lists unfinished layers.
  * Fails open on every internal problem (bad input, malformed state, write failure): a broken gate must
- * never trap the session. Honors stop_hook_active.
+ * never trap the session. Ignores stop_hook_active (true on every continuation a Stop hook caused, so honoring
+ * it would block only once); MAX_BLOCKS and STALE_MS bound it instead.
  */
 export function gate(input: string, io: StateIo = realStateIo, now: Date = new Date(), fallbackCwd: string = process.cwd()): GateResult {
   try {
-    const parsed = JSON.parse(input) as { stop_hook_active?: unknown; cwd?: unknown };
-    if (parsed.stop_hook_active === true) return ALLOW;
+    const parsed = JSON.parse(input) as { cwd?: unknown };
     const cwd = typeof parsed.cwd === 'string' && parsed.cwd !== '' ? parsed.cwd : fallbackCwd;
     const file = stateFile(cwd);
     const text = io.read(file);
