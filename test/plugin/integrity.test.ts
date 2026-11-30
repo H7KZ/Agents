@@ -6,6 +6,7 @@ import fc from 'fast-check';
 import type { Runner } from '../../plugins/h7/scripts/git.ts';
 import {
   analyse,
+  ASSERTIONS,
   collect,
   count,
   decide,
@@ -21,6 +22,7 @@ import {
   readAllow,
   readWorking,
   SKIP_MARKERS,
+  SUPPRESSIONS,
   type Change,
   type Finding,
 } from '../../plugins/h7/scripts/integrity.ts';
@@ -447,5 +449,122 @@ describe('integrity against a real repository', () => {
     const result = runNode(script, ['--base', 'main'], { cwd: tmpDir() });
     assert.equal(result.status, 2);
     assert.match(result.stderr, /not inside a git repository/);
+  });
+});
+
+describe('integrity patterns, exactly', () => {
+  it('test paths: anchored suffixes and directories', () => {
+    for (const p of ['test_ab.py', 'tests/a.ts', 'test/foo.ts']) assert.equal(isTestPath(p), true, p);
+    for (const p of ['src/a.test.dir/main.ts', 'a_test.go.bak', 'a_test.py.txt', 'src/test_a/b.ts']) assert.equal(isTestPath(p), false, p);
+  });
+
+  it('snapshot and threshold config paths are anchored', () => {
+    for (const p of ['__snapshots__/a.txt', 'a.golden']) assert.deepEqual(keys([mod(p, 'a', 'b')]), [`snapshot-changed:${p}`], p);
+    for (const p of ['a.snapshot.ts', 'a.golden.ts', 'a.approved.x/y.ts']) assert.deepEqual(keys([mod(p, 'a', 'b')]), [], p);
+    const lowered = (p: string) => keys([mod(p, 'lines: 90\n', 'lines: 80\n')]);
+    for (const p of ['.nycrc.json', '.c8rc', '.c8rc.json', 'codecov.yml', '.codecov.yaml']) assert.deepEqual(lowered(p), [`threshold-lowered:${p}:1`], p);
+    assert.deepEqual(lowered('package.json.bak'), []);
+  });
+
+  it('skip, suppression and assertion markers allow spaces exactly where code does', () => {
+    for (const line of ['it.sk~ip (x)', 'xi~t (x)', 'xtes~t(x)', 'sk~ip : true', 'to~do: true', 'on~ly: true', 'unittest.sk~ip', 'Assert.Sk~ip ()']) assert.equal(count(m(line), SKIP_MARKERS), 1, line);
+    assert.equal(count('xtesx(1)', SKIP_MARKERS), 0);
+    assert.equal(count('unittest.skix', SKIP_MARKERS), 0);
+    assert.equal(count('tod: 1 onl: 1', SKIP_MARKERS), 0);
+    for (const line of ['#no~qa', '#type:ign~ore', '# type:ign~ore', '//nol~int']) assert.equal(count(m(line), SUPPRESSIONS), 1, line);
+    for (const line of ['expect (a)', 't.Error (x)', ' require.equal(a)', 'require.equal (a)', 'self.assertTrue (x)']) assert.equal(count(line, ASSERTIONS), 1, line);
+  });
+
+  it('threshold values and keys are read exactly', () => {
+    const one = (p: string, before: string, after: string) => analyse([mod(p, before, after)]).findings.map((f) => f.detail);
+    assert.deepEqual(one('package.json', '--test-coverage-lines=99.55', '--test-coverage-lines=99.5'), ['lines 99.55 -> 99.5']);
+    assert.deepEqual(one('setup.cfg', '--fail-under=90', '--fail-under 80'), ['fail-under 90 -> 80']);
+    assert.deepEqual(one('setup.cfg', '--cov-fail-under=95', '--cov-fail-under=91'), ['fail-under 95 -> 91']);
+    assert.deepEqual(one('setup.cfg', '--cov-fail-under=9.55', '--cov-fail-under=9.5'), ['fail-under 9.55 -> 9.5']);
+    assert.deepEqual(one('jest.config.js', 'lines:90', 'lines:80'), ['lines 90 -> 80']);
+    assert.deepEqual(one('codecov.yml', 'threshold: 90', 'threshold: 80'), ['threshold 90 -> 80']);
+    assert.deepEqual(one('jest.config.js', 'lines: 99.55', 'lines: 99.5'), ['lines 99.55 -> 99.5']);
+    assert.deepEqual(one('jest.config.js', ' xlines: 90', ' xlines: 80'), []);
+    assert.deepEqual(one('jest.config.js', 'lines: 90\n', ''), ['lines 90 removed']);
+    assert.deepEqual(one('jest.config.js', 'lines: 90\nlines: 80\n', ''), ['lines 90 removed']);
+  });
+
+  it('expectation-edited matches indented duplicates and any removed line, and says why', () => {
+    const src = mod('src/x.ts', 'a', 'b');
+    const edited = (before: string, after: string) => analyse([mod('a.test.ts', before, after), src]).findings.filter((f) => f.rule === 'expectation-edited');
+    assert.deepEqual(edited('  assert(1)\n  assert(1)\n', '  assert(1)\n  assert(2)\n').map((f) => [f.line, f.detail]), [[2, 'assertion line changed next to a source change']]);
+    assert.equal(edited('assert(a)\nassert(b)\n', 'assert(a)\nassert(c)\n').length, 1);
+  });
+
+  it('test-deleted: only a gone test, paired only with a really added test of the same name', () => {
+    assert.deepEqual(analyse([{ path: 'a.test.ts', before: 'x', after: null }]).findings.map((f) => f.detail), ['test file removed or moved to a non-test path']);
+    assert.deepEqual(keys([{ path: 'a.test.ts', before: null, after: null }]), []);
+    assert.deepEqual(keys([{ path: 'a/t.test.ts', before: 'x', after: null }, mod('b/t.test.ts', 'y', 'y')]), ['test-deleted:a/t.test.ts']);
+    assert.deepEqual(keys([{ path: 'a/t.test.ts', before: 'x', after: null }, { path: 'b/t.test.ts', before: null, after: null }]), ['test-deleted:a/t.test.ts']);
+  });
+
+  it('skip markers count only in test files', () => {
+    assert.deepEqual(keys([mod('src/a.ts', 'x\n', m('x.sk~ip(1)\n'))]), []);
+  });
+
+  it('the allow file rejects any non-string key', () => {
+    assert.throws(() => parseAllow('{"version":1,"keys":["a",1]}', 'f'), /must be/);
+  });
+
+  it('reads a working file of exactly MAX_BYTES, and a base blob of exactly MAX_BYTES', () => {
+    const dir = tmpDir();
+    writeTree(dir, { 'edge.txt': 'x'.repeat(MAX_BYTES) });
+    assert.equal((readWorking(join(dir, 'edge.txt')) as string).length, MAX_BYTES);
+    const run = fake({
+      'rev-parse --show-toplevel': `${dir}\n`,
+      'rev-parse --verify --quiet main^{commit}': 'sha1\n',
+      'merge-base HEAD main': 'mb\n',
+      '-c core.quotepath=false diff': 'M\0edge.txt\0',
+      'ls-files': '',
+      'cat-file -s': `${MAX_BYTES}\n`,
+      'cat-file blob': 'old\n',
+    });
+    assert.equal(collect(run, dir, 'main').changes[0]?.before, 'old\n');
+  });
+
+  it('asks git exactly, sorts the changes by path, and never reads a deleted file from disk', () => {
+    const dir = tmpDir();
+    writeTree(dir, { 'c.ts': 'c\n', 'a.ts': 'a\n', 'gone.ts': 'still on disk\n' });
+    const calls: string[][] = [];
+    const answers = fake({
+      'rev-parse --show-toplevel': `${dir}\n`,
+      'rev-parse --verify --quiet main^{commit}': 'sha1\n',
+      'merge-base HEAD main': 'mb\n',
+      '-c core.quotepath=false diff': 'M\0c.ts\0D\0gone.ts\0M\0a.ts\0',
+      'ls-files': 'b.ts\0',
+      'cat-file -s': '2\n',
+      'cat-file blob': 'o\n',
+    });
+    writeTree(dir, { 'b.ts': 'b\n' });
+    const result = collect((args, cwd) => {
+      calls.push(args);
+      return answers(args, cwd);
+    }, dir, 'main');
+    assert.deepEqual(result.changes.map((c) => c.path), ['a.ts', 'b.ts', 'c.ts', 'gone.ts']);
+    assert.equal(result.changes[3]?.after, null);
+    assert.ok(calls.some((a) => a.join(' ') === '-c core.quotepath=false diff --name-status -z --no-renames --no-ext-diff --no-textconv mb --'), JSON.stringify(calls));
+    assert.ok(calls.some((a) => a.join(' ') === 'ls-files --others --exclude-standard --full-name -z'), JSON.stringify(calls));
+  });
+
+  it('human output counts listed and truncated findings', () => {
+    const many = Array.from({ length: MAX_FINDINGS + 2 }, (_, i) => mod(`f${i}.test.ts`, 'assert(1)\n', ''));
+    const report = decide('main', 'mb', analyse(many), new Set());
+    assert.equal(report.truncated, 2);
+    assert.match(human(report), new RegExp(`^integrity: NOT CLEAN \\(base main, ${MAX_FINDINGS + 2} findings,`));
+  });
+
+  it('parseArgs: --base takes exactly one value', () => {
+    assert.equal(parseArgs(['--base', 'x', 'y']), null);
+  });
+});
+
+describe('integrity: a deleted test file', () => {
+  it('is only test-deleted, never assertions-reduced', () => {
+    assert.deepEqual(keys([{ path: 'a.test.ts', before: 'assert(1)\n', after: null }]), ['test-deleted:a.test.ts']);
   });
 });

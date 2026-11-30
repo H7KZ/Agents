@@ -43,9 +43,10 @@ export interface Analysis {
   unreadable: Array<{ file: string; reason: string }>;
 }
 
-const EXTRA_TEST = [/\.(?:test|spec|e2e)\.[^/]+$/, /_test\.go$/, /(?:^|\/)test_[^/]*\.py$/, /_test\.py$/, /(?:^|\/)(?:tests|__tests__)\//];
+/** Multi-dot test names (types.test.d.ts) that classify misses; classify already knows test dirs, test_*, *_test.* and single-suffix names. */
+const MULTI_DOT_TEST = /\.(?:test|spec|e2e)\.[^/]+$/;
 
-export const isTestPath = (path: string): boolean => classify(path) === 'test' || EXTRA_TEST.some((re) => re.test(path));
+export const isTestPath = (path: string): boolean => classify(path) === 'test' || MULTI_DOT_TEST.test(path);
 
 const SNAPSHOT = /(?:\.snap$|(?:^|\/)__snapshots__\/|\.golden$|\.approved\.[^/]+$)/;
 
@@ -312,7 +313,7 @@ export function parseNameStatus(z: string): Array<[string, string]> {
 }
 
 function baseSide(run: Runner, root: string, rev: string): Side {
-  if (Number(must(run, root, ['cat-file', '-s', rev]).trim()) > MAX_BYTES) return { unreadable: 'over 2 MiB' };
+  if (Number(must(run, root, ['cat-file', '-s', rev])) > MAX_BYTES) return { unreadable: 'over 2 MiB' };
   return textOrBinary(must(run, root, ['cat-file', 'blob', rev]));
 }
 
@@ -356,9 +357,9 @@ export function parseArgs(argv: string[]): { base?: string; json: boolean } | nu
   const json = rest.includes('--json');
   if (json) rest.splice(rest.indexOf('--json'), 1);
   if (rest.length === 0) return { json };
-  const base = rest[1];
-  if (rest.length !== 2 || rest[0] !== '--base' || base === undefined || base.startsWith('-')) return null;
-  return { base, json };
+  if (rest.length !== 2 || rest[0] !== '--base') return null;
+  const base = rest[1] as string;
+  return base.startsWith('-') ? null : { base, json };
 }
 
 /** Exit 0 clean, 1 open findings, 2 usage, git or allow-file error (an error is never clean). */
