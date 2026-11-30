@@ -20,6 +20,12 @@ Paste the prompt below into Claude Code in this repo, on branch `feat/h7-goal`.
    assertions-reduced and expectation-edited in test/plugin/verify-gate.test.ts (the stop_hook_active test was
    intentionally rewritten in fdc6d2a). Report them; do not allow-list them yourself.
 
+8. Security review finding to fix (plugins/h7/scripts/rules-baseline.ts, removedPaths): for mv/move-item the
+   destination is assumed to be the last operand, so `mv -t dest notes.txt`, `mv --target-directory=dest notes.txt`
+   and `Move-Item notes.txt -Destination x` misread which file is moved. Parse -t/--target-directory (joined or
+   separate) and PowerShell -Destination as the destination, honor `--`, treat every other operand as moved, and fail
+   closed (askOrBlockUnattended) when the options cannot be parsed. Add those three commands as failing tests first.
+
 Each fix: failing test first, Conventional Commit ending with the session's attribution trailer, `npm run check` green.
 Report each criterion with the command and its exit code, and say "not done" if any criterion fails.
 ```
