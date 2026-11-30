@@ -45,7 +45,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-journal.ts" show
 
 ## Journal
 
-Append one event at each phase transition, decision, verification result and review result. Phases: `research`, `grill`, `implement`, `verify`, `review`, `loop`, `ship`, `decision`, `note`. The data is a JSON object; keep it short and factual (what, result, evidence), never raw logs or file contents.
+Append one event at each phase transition, decision, verification result and review result. Phases: `research`, `grill`, `implement`, `verify`, `review`, `loop`, `ship`, `decision`, `note`. The `assume` and `attempt` phases belong to `/h7:goal` runs and are appended only through `goal.ts` (run-journal.ts append refuses them). The data is a JSON object; keep it short and factual (what, result, evidence), never raw logs or file contents.
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/run-journal.ts" append --run <id> <phase> '<json>'

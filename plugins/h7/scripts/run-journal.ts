@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, lstatSync, writeSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { spawnRunner } from './git.ts';
-import { countProblem, startIsUnattended, isPhase, isRunId, makeEvent, makeRunId, parseJournal, progressOf, provenCount, serializeEvent, STALL_LIMIT, summarize, type Observed } from './run-journal-core.ts';
+import { countProblem, GOAL_PHASES, startIsUnattended, isPhase, isRunId, makeEvent, makeRunId, parseJournal, progressOf, provenCount, serializeEvent, STALL_LIMIT, summarize, type JournalEvent, type Observed, type Phase } from './run-journal-core.ts';
 import { ensureExclude, pathProblem, writeAtomic } from './setup-files.ts';
 import { incomplete, parseState } from './verify-state.ts';
 import { placeOf, WorkspaceError, type FsIo, type Place } from './workspace.ts';
@@ -181,21 +181,29 @@ function currentIsUnattended(place: Place, io: JournalIo): boolean {
   return startIsUnattended(first);
 }
 
-function start(place: Place, args: string[], env: Env): void {
-  const requested = args.includes('--unattended');
-  const { values } = flags(args.filter((arg) => arg !== '--unattended'), ['--task']);
-  const { io } = env;
-  checkLinks(place.contain, [...place.parts, 'runs', CURRENT], io);
-  // Workspace mode keeps state outside the repo: no exclude file is read or written.
+/**
+ * Adds `.h7/` to the repository's exclude file before any state is written (repo mode only; workspace mode writes nothing in the repo).
+ * Returns the exclude path, or null in workspace mode. `check` is another path that must be writable; checked before anything is written.
+ */
+export function excludeState(place: Place, io: JournalIo, check: string): string | null {
   const exclude = place.workspace ? null : io.excludePath(place.root);
   if (exclude === null && !place.workspace) throw new Failure('cannot locate the git exclude file (is git installed and is this a repository?); nothing written');
-  const current = join(place.state, 'runs', CURRENT);
-  const problem = io.pathProblem(current, place.contain) ?? (exclude === null ? null : io.pathProblem(exclude, dirname(dirname(exclude))));
+  const problem = io.pathProblem(check, place.contain) ?? (exclude === null ? null : io.pathProblem(exclude, dirname(dirname(exclude))));
   if (problem !== null) throw new Failure(`${problem}; nothing written`);
   if (exclude !== null) {
     const excluded = ensureExclude(io.read(exclude));
     if (excluded.status !== 'unchanged') io.write(exclude, excluded.text, dirname(dirname(exclude)));
   }
+  return exclude;
+}
+
+function start(place: Place, args: string[], env: Env): void {
+  const requested = args.includes('--unattended');
+  const { values } = flags(args.filter((arg) => arg !== '--unattended'), ['--task']);
+  const { io } = env;
+  checkLinks(place.contain, [...place.parts, 'runs', CURRENT], io);
+  const current = join(place.state, 'runs', CURRENT);
+  const exclude = excludeState(place, io, current);
   // A new run never drops unattended from the run it replaces: an agent cannot weaken the guard by starting over.
   const unattended = requested || currentIsUnattended(place, io);
   const base = makeRunId(io.now(), values['--task'] ?? '');
@@ -219,11 +227,29 @@ function append(place: Place, args: string[], env: Env): void {
     throw new Failure('data is not valid JSON');
   }
   const record = typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : { value: data };
+  if (GOAL_PHASES.includes(phase)) throw new Failure(`${phase} events are validated by goal.ts: use goal.ts ${phase} '<json>'`);
   const problem = countProblem(phase, record);
   if (problem !== null) throw new Failure(problem);
   const id = pickRun(place, values['--run'], env.io);
   env.io.append(join(place.state, 'runs', id, JOURNAL), serializeEvent(makeEvent(phase, record, env.io.now())));
   env.out(JSON.stringify({ id, phase }));
+}
+
+/** The events of one run, for goal.ts. The run must exist; same link checks as every other command. */
+export function readRun(place: Place, id: string, io: JournalIo): JournalEvent[] {
+  return load(place, pickRun(place, id, io), io).events;
+}
+
+/** Appends an event goal.ts has already validated. Same link checks, redaction and size caps as `append`. */
+export function appendValidated(place: Place, id: string, phase: Phase, data: Record<string, unknown>, io: JournalIo): void {
+  io.append(join(place.state, 'runs', pickRun(place, id, io), JOURNAL), serializeEvent(makeEvent(phase, data, io.now())));
+}
+
+/** Starts an unattended run exactly like `start --unattended` (a goal run is always unattended) and returns its id. */
+export function startRun(place: Place, task: string, env: Env): string {
+  let printed = '';
+  start(place, ['--task', task, '--unattended'], { ...env, out: (text) => (printed = text) });
+  return (JSON.parse(printed) as { id: string }).id;
 }
 
 /** What the verify record and the proven findings on disk say, when they exist. */

@@ -571,3 +571,15 @@ describe('run-journal unattended and park', () => {
     assert.equal(progress.stop, false);
   });
 });
+
+describe('run-journal goal phases', () => {
+  it('refuses assume and attempt on plain append: only goal.ts validates and writes them', () => {
+    const io = fake();
+    run(io, ['start', '--task', 'Add login']);
+    for (const phase of ['assume', 'attempt']) {
+      const r = run(io, ['append', phase, '{}']);
+      assert.equal(r.code, 2);
+      assert.match(r.err[0] as string, new RegExp(`${phase} events are validated by goal.ts`));
+    }
+  });
+});

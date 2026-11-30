@@ -1,6 +1,8 @@
 import { redact } from './log.ts';
 
-export const PHASES = ['research', 'grill', 'implement', 'verify', 'review', 'loop', 'ship', 'decision', 'note', 'park'] as const;
+export const PHASES = ['research', 'grill', 'implement', 'verify', 'review', 'loop', 'ship', 'decision', 'note', 'park', 'assume', 'attempt'] as const;
+/** Phases only goal.ts may append: it validates them against the criteria and the machine config first. */
+export const GOAL_PHASES: readonly Phase[] = ['assume', 'attempt'];
 export type Phase = (typeof PHASES)[number];
 
 /** Consecutive non-improving rounds after which the run stops and reports. */
