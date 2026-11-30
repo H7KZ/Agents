@@ -99,3 +99,57 @@ describe('database URL readings', () => {
     assert.ok(!isLocalHost('%zz'));
   });
 });
+
+describe('production targets: exact lists, anchors and messages', () => {
+  it('knows exactly these cloud CLIs and database clients (literal copies, so a dropped entry fails here)', () => {
+    const tools = ['kubectl', 'helm', 'aws', 'gcloud', 'az', 'terraform', 'tofu', 'pulumi', 'fly', 'flyctl', 'vercel', 'netlify', 'heroku', 'serverless', 'sls', 'cdk', 'railway', 'kubectx'];
+    assert.deepEqual([...PROD_TOOLS], tools);
+    for (const tool of tools) assert.equal(ruleOf(`${tool} --context prod x`), 'ask:production-target', tool);
+    const clients = ['psql', 'pg_dump', 'pg_restore', 'mysql', 'mariadb', 'mysqldump', 'mongosh', 'mongo', 'mongodump', 'mongorestore', 'redis-cli'];
+    assert.deepEqual([...DB_CLIENTS], clients);
+    for (const client of clients) assert.equal(ruleOf(`${client} -h db.example.com`), 'ask:production-target', client);
+  });
+
+  it('matches target options, environment and host variables as whole names only', () => {
+    for (const command of ['kubectl ---context prod get', 'kubectl --contextx prod get', 'ls --context prod', 'XSTAGE=production ls', 'APP_ENVX=production ls', 'PGHOSTX=db.example.com psql', 'XPGHOST=db.example.com psql', 'FOO=db.example.com psql']) {
+      assert.equal(ruleOf(command), null, command);
+    }
+    for (const command of ['heroku use prod-app', 'pulumi switch prod', 'sls deploy -s prod']) assert.equal(ruleOf(command), 'ask:production-target', command);
+  });
+
+  it('reads option values exactly: joined, =, dangling and repeated', () => {
+    for (const command of ['psql -h localhost -c x', 'psql -h=127.0.0.1', 'psql -h127.0.0.1', 'psql --host=127.0.0.1', 'psql -h', 'psql -h -h db.example.com', 'psql -U db.example.com', 'psql xhost=db.example.com', 'psql abc=postgres://db.example.com/x', 'DATABASE_URL=postgres://localhost/x psql']) {
+      assert.equal(ruleOf(command), null, command);
+    }
+    for (const command of ['psql -h db.example.com', 'psql --host=127.0.0.1 -h db.example.com', 'psql postgres://db.example.com?@localhost/x']) {
+      assert.equal(ruleOf(command), 'ask:production-target', command);
+    }
+    assert.equal(ruleOf('psql postgres://db.example.com@localhost?x'), null);
+    for (const command of ['psql postgres://[::1]?@localhost/x', 'psql postgres://u?@127.0.0.1/x', 'psql postgres://u#x@127.0.0.1/x']) assert.equal(ruleOf(command), null, command);
+  });
+
+  it('switch words only look after the switch, at non-option words', () => {
+    for (const command of ['pulumi prod select dev', 'pulumi stack select --x-prod dev', 'kubectx --prod']) assert.equal(ruleOf(command), null, command);
+  });
+
+  it('names what it found in the reason', () => {
+    const reason = (command: string) => decide(command)?.reason as string;
+    assert.match(reason('STAGE=production ls'), /^ls with STAGE=production looks like production/);
+    assert.match(reason('sls deploy -sprod'), /^sls -s prod looks like/);
+    assert.match(reason('kubectl --context=prod get'), /^kubectl --context prod looks like/);
+    assert.match(reason('pulumi stack select prod'), /^pulumi select prod looks like/);
+    assert.match(reason('kubectx prod-east x'), /^kubectx prod-east x looks like/);
+    assert.match(reason('psql -h db.example.com'), /^psql against db.example.com looks like/);
+  });
+
+  it('local hosts: ports, numbers and brackets exactly', () => {
+    assert.equal(isLocalHost('db:5432x'), false);
+    assert.equal(isLocalHost('127.0.0.1:5432'), true);
+    assert.equal(isLocalHost('db1'), true);
+    assert.equal(isLocalHost('1db'), true);
+    assert.equal(isLocalHost('localhost'), true);
+    assert.equal(isLocalHost(''), true);
+    assert.deepEqual(splitHosts('[::1'), ['[::1']);
+    assert.deepEqual(splitHosts('x]y'), ['x]y']);
+  });
+});

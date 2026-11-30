@@ -38,9 +38,9 @@ export const MCP_READ_TOOLS: ReadonlySet<string> = new Set(['query-docs', 'query
 export function mcpTokens(tool: string): string[] {
   return tool
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
     .toLowerCase()
-    .split(/[_\-\s.]+/)
+    .split(/[_\-\s.]/)
     .filter((token) => token !== '');
 }
 
@@ -61,7 +61,8 @@ export function classifyMcpTool(name: string): Decision | null {
   if (isLocal(name, server) || MCP_READ_TOOLS.has(tool)) return null;
   const tokens = mcpTokens(tool);
   // A read verb in front allows the call unless a clearly mutating verb follows (get_or_create_x creates; get_message reads).
-  if (MCP_READ_VERBS.has(tokens[0] ?? '') && !tokens.slice(1).some((token) => MCP_MUTATING_VERBS.has(token))) return null;
+  // No read verb is a mutating verb, so checking every token (the read verb too) is the same as checking those after it.
+  if (MCP_READ_VERBS.has(tokens[0] as string) && !tokens.some((token) => MCP_MUTATING_VERBS.has(token))) return null;
   const verb = tokens.find((token) => MCP_EXTERNAL_VERBS.has(token));
   if (verb !== undefined) {
     return askOrBlockUnattended(MCP_RULE, `MCP tool ${name} has an external effect (${verb}): it can reach people or systems outside this machine. Confirm with the user before calling it.`);

@@ -150,8 +150,10 @@ const GOAL_MENTION = (text: string): boolean => {
   for (const form of [plain, plain.replace(/\\(?=[^\s\\/])/g, '')]) {
     if (!/h7|goal[\\/]/i.test(form)) continue;
     if (GOAL_RAW.test(form)) return true;
-    const raw = form.split(/[\s;&|()<>=]+/).filter((t) => t !== '');
-    const tokens = raw.map((t) => (/[\\/]/.test(t) ? posix.normalize(t.replace(/\\/g, '/')) : t));
+    // Empty tokens (leading or trailing separators) match none of the tests below, so they need no filtering.
+    const raw = form.split(/[\s;&|()<>=]+/);
+    // Normalising a token without a slash changes nothing a test below looks at, so every token is normalised.
+    const tokens = raw.map((t) => posix.normalize(t.replace(/\\/g, '/')));
     if (tokens.some((t) => GOAL_NAMES.test(t) || GOAL_WILD.test(t))) return true;
     if (raw.some((t) => verbsOf(t).some((v) => MOVE_OR_DELETE.has(v))) && tokens.some((t) => H7_DIR.test(t))) return true;
   }

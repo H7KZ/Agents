@@ -28,9 +28,11 @@ export function removedPaths(simple: Simple): string[] | null {
   return ps === null ? gnu : [...new Set([...gnu, ...ps])];
 }
 
-/** The one name `given` stands for among `names`: exact, else the only one it abbreviates; null when unknown or ambiguous. */
+/**
+ * The one name `given` stands for among `names`: the only one it abbreviates (or spells out); null when unknown or ambiguous.
+ * No name in either table is a prefix of another, so an exact name is always its only match.
+ */
 function resolveName(given: string, names: readonly string[]): string | null {
-  if (names.includes(given)) return given;
   const matches = names.filter((name) => name.startsWith(given));
   return matches.length === 1 ? (matches[0] as string) : null;
 }
@@ -96,7 +98,8 @@ const PS_DASH = /^[\u2013\u2014\u2015]/;
 
 /** The paths Move-Item moves away: -Path/-LiteralPath values (comma lists split) or the first positional. Null on what it cannot bind. */
 function psMoved(argv: string[]): string[] | null {
-  const bound = new Map<string, string>();
+  // Parameter name to its value; a switch is bound with no value.
+  const bound = new Map<string, string | undefined>();
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i] as string;
@@ -116,8 +119,9 @@ function psMoved(argv: string[]): string[] | null {
     const given = (colon === -1 ? arg.slice(1) : arg.slice(1, colon)).toLowerCase();
     const name = PS_ALIASES[given] ?? resolveName(given, Object.keys(PS_PARAMS));
     if (name === null || bound.has(name)) return null;
-    let value = colon === -1 ? '' : arg.slice(colon + 1);
-    if (PS_PARAMS[name] === true && colon === -1) {
+    let value: string | undefined;
+    if (colon !== -1) value = arg.slice(colon + 1);
+    else if (PS_PARAMS[name] === true) {
       if (++i >= argv.length) return null;
       value = argv[i] as string;
     }
@@ -125,7 +129,8 @@ function psMoved(argv: string[]): string[] | null {
   }
   const paths = [bound.get('path'), bound.get('literalpath')].filter((value) => value !== undefined);
   if (paths.length === 0 && positional.length > 0) paths.push(positional.shift() as string);
-  if (!bound.has('destination') && positional.length > 0) positional.shift();
+  // Shifting an empty list is a no-op, so no length check is needed.
+  if (!bound.has('destination')) positional.shift();
   if (positional.length > 0) return null;
   return paths.flatMap((value) => value.split(',')).filter((path) => path !== '');
 }

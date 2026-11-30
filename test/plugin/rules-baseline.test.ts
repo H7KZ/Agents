@@ -7,6 +7,11 @@ import { decide, makeCtx, ruleOf, type Options } from './support.ts';
 
 const BASELINE = '/repo/.h7/goal/baseline.json';
 const files = (list: string[]) => ({ [BASELINE]: JSON.stringify({ version: 1, files: list }) });
+/** A valid baseline listing notes.txt, padded with spaces to exactly `size` characters. */
+const padded = (size: number): string => {
+  const text = JSON.stringify({ version: 1, files: ['notes.txt'] });
+  return text + ' '.repeat(size - text.length);
+};
 const run = (command: string, list = ['notes.txt', 'data/app.sqlite', '.env'], options: Options = {}) => ruleOf(command, { files: files(list), ...options });
 
 describe('goal deletion baseline', () => {
@@ -31,7 +36,7 @@ describe('goal deletion baseline', () => {
     assert.equal(ruleOf('rm ../../../notes.txt', { files: files(['notes.txt']), cwd: '/repo/a/b/c' }), 'ask:goal-baseline');
     const deep = '/' + Array.from({ length: 70 }, (_, i) => 'd' + i).join('/');
     assert.equal(ruleOf('rm x', { files: files(['x']), cwd: deep }), null);
-    for (const bad of ['{', '{"version":2,"files":[]}', '{"version":1,"files":[1]}', '{"version":1}', 'x'.repeat(MAX_BASELINE_BYTES + 1)]) {
+    for (const bad of ['{', '{"version":2,"files":[]}', '{"version":1,"files":[1]}', '{"version":1,"files":["a",1]}', '{"version":1}', 'x'.repeat(MAX_BASELINE_BYTES + 1), padded(MAX_BASELINE_BYTES + 1)]) {
       const d = decide('rm anything', { files: { [BASELINE]: bad } });
       assert.equal(d?.rule, 'goal-baseline', bad.slice(0, 30));
       assert.match(d?.reason as string, /unreadable/);
@@ -129,6 +134,75 @@ describe('goal deletion baseline', () => {
     assert.equal(removedPaths({ name: 'mv', argv: ['--bogus', 'a', 'b'], raw: 'mv', env: {} }), null);
     assert.equal(removedPaths({ name: 'move-item', argv: ['-D', 'x', 'a'], raw: 'Move-Item', env: {} }), null);
     assert.equal(ruleOf('mv --bogus a b'), null);
+  });
+
+  it('trusts a baseline of exactly the size limit, and checks globs against nested baseline paths', () => {
+    assert.match(decide('rm notes.txt', { files: { [BASELINE]: padded(MAX_BASELINE_BYTES) } })?.reason as string, /deletes notes.txt/);
+    assert.equal(run('rm data/app.*'), 'ask:goal-baseline');
+  });
+
+  it('looks up at most MAX_UP directories for the baseline, and stops at the filesystem root', () => {
+    const at = (depth: number) => '/repo/' + Array.from({ length: depth }, (_, i) => 'd' + i).join('/');
+    assert.equal(ruleOf('rm /repo/x', { files: files(['x']), cwd: at(63) }), 'ask:goal-baseline');
+    assert.equal(ruleOf('rm /repo/x', { files: files(['x']), cwd: at(64) }), null);
+    const ctx = makeCtx({ cwd: '/a' });
+    const reads: string[] = [];
+    const read = ctx.disk.read;
+    ctx.disk.read = (path) => {
+      reads.push(path);
+      return read(path);
+    };
+    assert.equal(evaluateBaseline({ name: 'rm', argv: ['x'], raw: 'rm', env: {} }, '/a', ctx), null);
+    assert.equal(reads.length, 2, reads.join());
+  });
+
+  it('leaves a path outside the repository alone whatever the baseline lists', () => {
+    assert.equal(run('rm /elsewhere/x', ['null/x']), null);
+  });
+
+  it('says whether a pathless command moves or deletes', () => {
+    assert.match(decide('Get-Item notes.txt | Move-Item -Destination x', { files: files(['notes.txt']), dialect: 'ps' })?.reason as string, /so what it moves away cannot be checked/);
+    assert.match(decide('Get-ChildItem | Remove-Item', { files: files(['notes.txt']), dialect: 'ps' })?.reason as string, /so what it deletes cannot be checked/);
+  });
+
+  it('every option spelled out in full resolves (no option name is a prefix of another)', () => {
+    const moved = (name: string, ...argv: string[]) => removedPaths({ name, argv, raw: name, env: {} });
+    for (const flag of ['--backup', '--context', '--debug', '--exchange', '--force', '--interactive', '--no-clobber', '--no-copy', '--no-target-directory', '--strip-trailing-slashes', '--update', '--verbose']) {
+      assert.deepEqual(moved('mv', flag, 'a', 'b'), ['a'], flag);
+    }
+    for (const param of ['-Force', '-PassThru', '-WhatIf', '-Confirm', '-UseTransaction', '-Verbose', '-Debug']) assert.deepEqual(moved('move-item', param, 'a', 'b'), ['a'], param);
+    for (const param of ['-Filter', '-Include', '-Exclude', '-Credential', '-ErrorAction', '-WarningAction', '-InformationAction', '-ProgressAction', '-ErrorVariable', '-WarningVariable', '-InformationVariable', '-OutVariable', '-OutBuffer', '-PipelineVariable']) {
+      assert.deepEqual(moved('move-item', param, 'v', 'a', 'b'), ['a'], param);
+    }
+  });
+
+  it('parses the edges of GNU mv and Move-Item options exactly', () => {
+    const moved = (name: string, ...argv: string[]) => removedPaths({ name, argv, raw: name, env: {} });
+    // A GNU-only flag with a value it must not take: the Move-Item reading fails on the --, so only the GNU reading decides.
+    const gnuOnly = (flag: string) => moved('mv', flag, 'a', 'b');
+    assert.deepEqual(moved('unlink', 'a', 'b'), ['a', 'b']);
+    assert.deepEqual(moved('unlink', '-x', 'a'), ['a']);
+    assert.deepEqual(moved('move-item', '/y', 'x'), ['/y']);
+    assert.deepEqual(moved('move', '/yes', 'x'), ['/yes']);
+    assert.deepEqual(moved('move', 'a/y', 'x'), ['a/y']);
+    assert.deepEqual(moved('move', '/-Y', 'a', 'x'), ['a']);
+    assert.equal(moved('mv', '--forcex', 'a', 'b'), null);
+    assert.deepEqual(moved('mv', '-', 'a', 'dest'), ['-', 'a']);
+    assert.deepEqual(moved('mv', '-tdest', 'a', 'b'), ['a', 'b']);
+    assert.deepEqual(moved('move-item', 'a', '-wa', 'w', '-wv', 'w', '-iv', 'i', '-ov', 'o', '-ob', '1', '-pv', 'p', '-ev', 'e', '-infa', 'i', '-proga', 'p', 'b'), ['a']);
+    assert.deepEqual(moved('move-item', 'a–b', 'x'), ['a–b']);
+    assert.deepEqual(moved('move-item', 'a-b', 'x'), ['a-b']);
+    assert.deepEqual(moved('move-item', '-Path:a', 'x'), ['a']);
+    assert.deepEqual(moved('move-item', '-LiteralPath:a,b', '-Destination:x'), ['a', 'b']);
+    assert.equal(moved('move-item', '-Path', 'a', '-Destination', 'x', 'b'), null);
+    assert.deepEqual(moved('move-item', 'a,', 'x'), ['a']);
+    for (const command of ['mv --verbose a.txt notes.txt', 'mv --suffix=.bak a.txt notes.txt']) assert.equal(run(command), null, command);
+    for (const flag of ['--no-copy=x', '--no-target-directory=x', '--strip-trailing-slashes=x', '--verbose=x']) assert.equal(gnuOnly(flag), null, flag);
+    assert.deepEqual(moved('mv', '--suffix', '.bak', 'a', 'b'), ['a']);
+    assert.deepEqual(moved('mv', '--target-directory', 'dest', 'a'), ['a']);
+    assert.deepEqual(moved('move-item', '-PassThru', 'a', 'b'), ['a']);
+    assert.deepEqual(moved('move-item', 'a', '-Exclude', 'x', '-Credential', 'c', '-Include', 'i', '-Filter', 'f', 'b'), ['a']);
+    assert.deepEqual(moved('move-item', '-WhatIf', '-Confirm', '-Verbose', '-Debug', '-UseTransaction', 'a', 'b'), ['a']);
   });
 
   it('property: whatever its options, a move with a parsed result never drops a baseline operand that is not the destination', () => {

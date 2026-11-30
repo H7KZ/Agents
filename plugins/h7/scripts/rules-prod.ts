@@ -19,20 +19,20 @@ const DB_HOST_KEYS = /^(?:PGHOST|PGHOSTADDR|MYSQL_HOST|REDIS_HOST|MONGO_HOST|DAT
 const SWITCH_WORDS = new Set(['use-context', 'select', 'set', 'use', 'switch']);
 const PROD_NAME = /(?:^|_)PROD(?:UCTION)?(?:_|$)/i;
 const PROD_VALUE = /prod/i;
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0', '']);
+/** Local addresses with a dot or colon; localhost and an empty host are single-label names, local by the rule in isLocalHost. */
+const LOCAL_HOSTS = new Set(['127.0.0.1', '::1', '[::1]', '0.0.0.0']);
 
 const prod = (what: string): Decision =>
   askOrBlockUnattended(PROD_RULE, `${what} looks like production or another real system. Confirm with the user before running it; goal runs never touch production.`);
 
-/** Option values of a CLI: `--opt value`, `--opt=value`, `-e value`. */
+/** Option values of a CLI: `--opt value`, `--opt=value`, `-e value`. Every option name `matches` accepts starts with a dash, so other words never match. */
 function optionValues(argv: string[], matches: (name: string) => boolean): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] as string;
-    if (!arg.startsWith('-')) continue;
     const eq = arg.indexOf('=');
-    // A joined short option (-sprod, -hdb.example.com) carries its value after the letter.
-    if (eq === -1 && arg.length > 2 && arg[1] !== '-' && matches(arg.slice(0, 2))) {
+    // A joined short option (-sprod, -hdb.example.com) carries its value after the letter; no matcher accepts `--` as a name.
+    if (eq === -1 && arg.length > 2 && matches(arg.slice(0, 2))) {
       out.push([arg.slice(0, 2), arg.slice(2)]);
       continue;
     }
@@ -49,7 +49,7 @@ function optionValues(argv: string[], matches: (name: string) => boolean): Array
 export function isLocalHost(host: string): boolean {
   const lower = host.toLowerCase();
   // Strip a port only from a name or IPv4 host (one colon at most); a bare IPv6 address keeps its colons.
-  const bare = (lower.match(/:/g) ?? []).length > 1 ? lower : lower.replace(/:\d+$/, '');
+  const bare = lower.split(':').length > 2 ? lower : lower.replace(/:\d+$/, '');
   // A single-label name is a compose or dev-container service; a purely numeric or hex one is an address in disguise, so not local.
   return LOCAL_HOSTS.has(bare) || (!/[.:%]/.test(bare) && !/^(?:\d+|0x[0-9a-f]+)$/.test(bare));
 }

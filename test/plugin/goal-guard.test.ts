@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import fc from 'fast-check';
@@ -129,5 +129,41 @@ describe('.h7 inside braces', () => {
 describe('.h7 followed by a variable', () => {
   it('.h7$X and .h7${X} count as wildcards', () => {
     for (const command of ['rm -rf .h7${X}/goal', 'rm -rf .h7$X/goal', 'cp a .h7$D']) assert.match(shell(command).stderr, /\[goal-records\]/, command);
+  });
+});
+
+describe('goal record patterns, exactly', () => {
+  it('normalised tokens catch what the raw text misses; glued names the tokens miss are caught raw', () => {
+    for (const command of ['touch .h7/./goal', 'touch goal/./criteria.json', 'touch a.h7//goal', 'touch a.h7/goal/x', 'touch xgoal//criteria.json', 'touch x*.h7', String.raw`touch .h7\.\goal`]) {
+      assert.match(shell(command).stderr, /\[goal-records\]/, command);
+    }
+    for (const command of ['touch .h7xgoal', 'rm x.h7', 'r.exem .h7']) assert.equal(shell(command).code, 0, command);
+  });
+
+  it('goal.ts confirm is caught with spaces around the dot', () => {
+    for (const command of ['node goal .ts confirm', 'node goal. ts confirm']) assert.match(shell(command).stderr, /\[goal-human\]/, command);
+  });
+
+  it('block messages are exact and logged', () => {
+    assert.equal(shell('rm -rf .h7/goal').stderr, 'h7 guard blocked [goal-records]: goal records (criteria, evidence, baseline, integrity allow-list) are written only by goal.ts; never edit them by hand\n');
+    const log = () => readFileSync(join(home, '.h7', 'guard.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>).at(-1);
+    assert.deepEqual([log()?.decision, log()?.rule], ['block', 'goal-records']);
+    shell('node goal.ts confirm');
+    assert.deepEqual([log()?.decision, log()?.rule], ['block', 'goal-human']);
+  });
+
+  it('an MCP call with an empty cwd logs the fallback cwd', () => {
+    guard({ cwd: '', tool_name: 'mcp__srv__send_email' });
+    const entry = JSON.parse(readFileSync(join(home, '.h7', 'guard.log'), 'utf8').trim().split('\n').at(-1) as string) as Record<string, unknown>;
+    assert.equal(entry.cwd, '/fallback');
+  });
+});
+
+describe('goal records through file tools, exactly', () => {
+  it('a relative path is checked resolved; the block is logged and prints nothing on stdout', () => {
+    const r = file('Write', '.h7/goal/notes.md');
+    assert.deepEqual(r, { code: 2, stdout: '', stderr: 'h7 guard blocked [goal-records]: goal records (criteria, evidence, baseline, integrity allow-list) are written only by goal.ts; never edit them by hand\n' });
+    const entry = JSON.parse(readFileSync(join(home, '.h7', 'guard.log'), 'utf8').trim().split('\n').at(-1) as string) as Record<string, unknown>;
+    assert.deepEqual([entry.decision, entry.rule], ['block', 'goal-records']);
   });
 });

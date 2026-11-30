@@ -67,6 +67,20 @@ describe('classifyMcpTool', () => {
     }
   });
 
+  it('knows exactly this list of external verbs (a literal copy, so a dropped verb fails here)', () => {
+    const expected = [
+      'send', 'reply', 'forward', 'post', 'publish', 'connect', 'pay', 'charge', 'refund', 'transfer', 'invoice', 'create', 'update', 'delete', 'trash',
+      'remove', 'share', 'invite', 'upload', 'label', 'mark', 'respond', 'apply', 'set', 'move', 'copy', 'commit', 'push', 'merge', 'deploy', 'cancel',
+      'archive', 'schedule', 'submit', 'book', 'order', 'purchase', 'subscribe', 'email', 'message', 'notify', 'write', 'edit', 'rename',
+    ];
+    assert.deepEqual([...MCP_EXTERNAL_VERBS], expected);
+    for (const verb of expected) assert.match(classifyMcpTool(`mcp__srv__x_${verb}`)?.reason as string, new RegExp(`external effect \\(${verb}\\)`), verb);
+  });
+
+  it('no read verb is a mutating verb (classifyMcpTool checks every token, the read verb too)', () => {
+    for (const verb of MCP_READ_VERBS) assert.ok(!MCP_MUTATING_VERBS.has(verb), verb);
+  });
+
   it('treats tools with neither kind of verb as an unknown effect', () => {
     for (const name of ['mcp__claude-in-chrome__computer', 'mcp__claude-in-chrome__navigate', 'mcp__shop__graphql_query', 'mcp__x__', 'mcp__bare']) {
       assert.equal(kind(name), 'unknown', name);
