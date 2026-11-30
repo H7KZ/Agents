@@ -283,7 +283,7 @@ export function parseEvidence(text: string): EvidenceFile | null {
   }
 }
 
-export const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+export const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
 /** The last `lines` non-empty lines of output, redacted. */
 export function tailOf(output: string, lines = TAIL_LINES): string {
@@ -362,7 +362,7 @@ function itemOf(c: Criterion, evidence: EvidenceFile, head: string, tried: numbe
 export function verdictOf(input: VerdictInput): Verdict {
   const { criteria, evidence, head, dirty, changed, events, config, now } = input;
   const tried = attemptsOf(events);
-  const items = criteria.criteria.map((c) => itemOf(c, evidence, head, (tried.get(c.id) ?? []).length));
+  const items = criteria.criteria.map((c) => itemOf(c, evidence, head, tried.get(c.id)?.length ?? 0));
   const ids = new Set(criteria.criteria.map((c) => c.id));
   const missing = config.features.filter((f) => !ids.has(`e2e:${f.name}`) && changed.some(matcher(f.paths)));
   const risky = matcher(config.risk.paths);
@@ -450,6 +450,6 @@ export function attemptProblem(data: Record<string, unknown>, events: JournalEve
   if (!isCriterionId(data.criterion) || !ids.includes(data.criterion)) return `attempt needs "criterion": one of ${ids.join(', ')}`;
   if (!isText(data.hypothesis)) return 'attempt needs "hypothesis"';
   if (!isText(data.change)) return 'attempt needs "change": what you will change to test it';
-  if ((attemptsOf(events).get(data.criterion) ?? []).includes(norm(data.hypothesis))) return `hypothesis already tried for ${data.criterion}: try a different one`;
+  if (attemptsOf(events).get(data.criterion)?.includes(norm(data.hypothesis)) === true) return `hypothesis already tried for ${data.criterion}: try a different one`;
   return null;
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import fc from 'fast-check';
 import {
-  ADDABLE, addCriterion, assumeProblem, assumptionBlocker, ATTEMPT_LIMIT, attemptProblem, attemptsOf, classifyRisk, DEFAULT_CONFIG, initCriteria, isCriterionId,
+  ADDABLE, addCriterion, DEFAULT_RISK_PATHS, assumeProblem, assumptionBlocker, ATTEMPT_LIMIT, attemptProblem, attemptsOf, classifyRisk, DEFAULT_CONFIG, initCriteria, isCriterionId,
   isFeatureName, makeEvidence, MAX_CRITERIA, parseConfig, parseCriteria, parseEvidence, reportOf, riskAtBegin, sha256, tailOf, verdictOf,
   type Config, type Criteria, type EvidenceFile, type VerdictInput,
 } from '../../plugins/h7/scripts/goal-core.ts';
@@ -386,5 +386,121 @@ describe('goal accepted paths', () => {
   it('match literally, never as globs', () => {
     const accepted = { ...goal(), accepted: ['db/migrations/*'] };
     assert.deepEqual(verdictOf(input({ criteria: accepted, changed: ['db/migrations/2.sql', 'db/migrations/*'] })).tripwire, ['db/migrations/2.sql']);
+  });
+});
+
+describe('goal core, exactly', () => {
+  it('default risk paths, ship and built-in criteria texts are exactly these', () => {
+    assert.deepEqual(DEFAULT_RISK_PATHS, [
+      '**/migrations/**', '**/migrate/**', '**/*.sql', '**/auth/**', '**/security/**', '**/payment*/**', '**/billing/**', '**/infra/**',
+      '**/terraform/**', '**/*.tf', '.github/workflows/**', '**/Dockerfile', '**/docker-compose*.yml', '**/k8s/**', '**/helm/**', '**/.env*',
+      '**/secrets/**', '**/schema.prisma', '**/openapi*.yaml', '**/openapi*.yml', '**/openapi*.json',
+    ]);
+    assert.deepEqual(DEFAULT_CONFIG.ship, { mode: 'none', autoMerge: false });
+    assert.deepEqual(initCriteria('x', config(), low, NOW).criteria.map((c) => c.text), ["The repo's full local check passes at the final HEAD", 'No test was deleted, skipped, weakened or suppressed']);
+  });
+
+  it('text, glob-list and count limits are inclusive, blank text is not text', () => {
+    assert.deepEqual(parseConfig({ check: '   ' }).errors, ['check must be a command string or null']);
+    assert.deepEqual(parseConfig({ check: null }).errors, []);
+    assert.deepEqual(parseConfig({ budget: { hours: 1, rounds: 1 } }).errors, []);
+    const c = goal([], null);
+    assert.equal(addCriterion(c, { id: 'x', text: 't'.repeat(500), kind: 'check', proof: 'p', covers: [] }, NOW).criteria.length, 3);
+    assert.throws(() => addCriterion(c, { id: 'x', text: 't'.repeat(501), kind: 'check', proof: 'p', covers: [] }, NOW), /text must be/);
+    assert.equal(addCriterion(c, { id: 'x', text: 't', kind: 'check', proof: 'p', covers: Array.from({ length: 100 }, (_, i) => `g${i}/**`) }, NOW).criteria.length, 3);
+    const feature = (i: number) => ({ name: `f${i}`, paths: ['a/**'], e2e: 'e' });
+    assert.deepEqual(parseConfig({ features: Array.from({ length: 100 }, (_, i) => feature(i)) }).errors, []);
+    assert.equal(parseConfig({ features: Array.from({ length: 101 }, (_, i) => feature(i)) }).errors.length, 1);
+    assert.equal(parseConfig({ features: [feature(0), { name: 'x' }] }).errors.length, 1);
+  });
+
+  it('names every covered glob in the begin risk', () => {
+    assert.deepEqual(riskAtBegin(goal([{ id: 'db', covers: ['db/**', 'sql/**'] }], null)).reasons, ['criterion db covers db/**, sql/**']);
+  });
+
+  it('parseCriteria rejects any malformed criterion, and keeps accepted paths', () => {
+    const base = goal();
+    const good = base.criteria[2] as unknown as Record<string, unknown>;
+    const withCriterion = (patch: Record<string, unknown> | number) => JSON.stringify({ ...base, criteria: [...base.criteria.slice(0, 2), typeof patch === 'number' ? patch : { ...good, ...patch }] });
+    assert.notEqual(parseCriteria(withCriterion({})), null);
+    for (const patch of [5, { id: 'Bad Id' }, { text: 1 }, { kind: 'x' }, { proof: 1 }, { covers: 'x' }, { covers: [1] }, { added: 1 }]) assert.equal(parseCriteria(withCriterion(patch)), null, JSON.stringify(patch));
+    assert.equal(parseCriteria(withCriterion({ proof: null }))?.criteria[2]?.proof, null);
+    assert.deepEqual(parseCriteria(JSON.stringify({ ...base, accepted: ['db/x.sql'] }))?.accepted, ['db/x.sql']);
+  });
+
+  it('parseEvidence rejects a non-object record or a non-string id', () => {
+    const ok = proven(['suite']);
+    assert.notEqual(parseEvidence(JSON.stringify(ok)), null);
+    assert.equal(parseEvidence(JSON.stringify({ version: 1, records: { suite: 5 } })), null);
+    assert.equal(parseEvidence(JSON.stringify({ version: 1, records: { suite: { ...ok.records.suite, id: 1 } } })), null);
+  });
+
+  it('the tail drops whitespace-only lines', () => {
+    assert.equal(tailOf('a\n   \nb\n'), 'a\nb');
+  });
+
+  it('attempts: only attempt events, whitespace-normalized, each distinct once', () => {
+    const tried = attemptsOf([ev('attempt', { criterion: 'c', hypothesis: 'a b' }), ev('attempt', { criterion: 'c', hypothesis: 'ab' }), ev('attempt', { criterion: 'c', hypothesis: ' A  B ' }), ev('park', { criterion: 'c', hypothesis: 'z' })]);
+    assert.deepEqual([...tried], [['c', ['a b', 'ab']]]);
+  });
+
+  it('item details name what is wrong', () => {
+    const other = 'b'.repeat(40);
+    const v = verdictOf(input({ evidence: proven(['suite', 'integrity']), events: [] }));
+    assert.equal(v.items[2]?.detail, 'never proven');
+    const stale = verdictOf(input({ evidence: proven(['suite', 'integrity', 'hello'], { head: other }) }));
+    assert.equal(stale.items[2]?.detail, `proven at ${'b'.repeat(12)}, HEAD is ${'a'.repeat(12)}`);
+  });
+
+  it('a feature counts as touched when any changed path is in it', () => {
+    const v = verdictOf(input({ changed: ['src/login/a.ts', 'README.md'], config: config({ features: [{ name: 'login', paths: ['src/login/**'], e2e: 'e' }] }) }));
+    assert.deepEqual(v.missing.map((f) => f.name), ['login']);
+  });
+
+  it('counts actionable and human work by adding every kind', () => {
+    const feature = config({ features: [{ name: 'login', paths: ['src/**'], e2e: 'e' }] });
+    const oneEach = verdictOf(input({ evidence: proven(['suite', 'integrity']), changed: ['src/a.ts'], config: feature }));
+    assert.equal(oneEach.state, 'open');
+    assert.equal(oneEach.headline, 'NOT DONE (0 parked, 2 failing)');
+    const failingAndStale = proven(['suite', 'integrity', 'hello']);
+    failingAndStale.records.suite = { ...(failingAndStale.records.suite as EvidenceFile['records'][string]), passed: false, exit: 1 };
+    failingAndStale.records.hello = { ...(failingAndStale.records.hello as EvidenceFile['records'][string]), head: 'b'.repeat(40) };
+    assert.equal(verdictOf(input({ evidence: failingAndStale })).state, 'open');
+    const onlyFailing = proven(['suite', 'integrity', 'hello']);
+    onlyFailing.records.hello = { ...(onlyFailing.records.hello as EvidenceFile['records'][string]), passed: false, exit: 1 };
+    assert.equal(verdictOf(input({ evidence: onlyFailing })).state, 'open');
+    const risky = { ...goal(), risk: { level: 'risky' as const, reasons: ['x'] } };
+    const confirmAndTrip = verdictOf(input({ criteria: risky, changed: ['db/migrations/1.sql'] }));
+    assert.equal(confirmAndTrip.state, 'halted');
+    assert.equal(confirmAndTrip.headline, 'NOT DONE (2 parked, 0 failing)');
+    assert.deepEqual(confirmAndTrip.reasons, ['tripwire: db/migrations/1.sql is risky and no criterion covers it', 'risky goal: a human must confirm the criteria']);
+    const tries = ['a', 'b', 'c'].map((h) => ev('attempt', { criterion: 'hello', hypothesis: h }));
+    const parkedAndExhausted = verdictOf(input({ evidence: proven(['suite', 'integrity']), events: [ev('park', { need: 'x' }), ...tries] }));
+    assert.equal(parkedAndExhausted.state, 'halted');
+    assert.equal(parkedAndExhausted.headline, 'NOT DONE (2 parked, 1 failing)');
+  });
+
+  it('the brake names its reason', () => {
+    const stuck = Array.from({ length: 5 }, (_, i) => ev('loop', { round: i + 1, failing: 2, unresolved: 0 }));
+    const v = verdictOf(input({ dirty: true, events: stuck }));
+    assert.equal(v.reasons.length, 2);
+    assert.match(v.reasons[1] as string, /round/);
+  });
+
+  it('the whole report, exactly', () => {
+    let c = initCriteria('fix | auth\nnow', config(), { level: 'risky', reasons: ['r1', 'r|2'] }, NOW);
+    c = addCriterion(c, { id: 'hello', text: 't', kind: 'check', proof: 'node x.js', covers: [] }, NOW);
+    c = addCriterion(c, { id: 'bye', text: 't', kind: 'check', proof: 'node y.js', covers: [] }, NOW);
+    c = { ...c, run: 'run-1', begun: NOW.toISOString(), confirmed: true };
+    const evidence: EvidenceFile = { version: 1, records: { suite: makeEvidence('suite', 'cmd', 0, 'ok', HEAD, false, NOW, 5, '/logs/suite.log', false), integrity: makeEvidence('integrity', 'cmd', 1, 'no', HEAD, false, NOW, 5, '/logs/i.log', false) } };
+    const events = [ev('attempt', { criterion: 'hello', hypothesis: 'h1' }), ev('attempt', { criterion: 'bye', hypothesis: 'h2' }), ev('attempt', { criterion: 'bye', hypothesis: 'h3' })];
+    const v = verdictOf({ criteria: c, evidence, head: HEAD, dirty: false, changed: [], events, config: config(), now: NOW });
+    assert.equal(
+      reportOf(v, c, evidence, events, 'resume here'),
+      'NOT DONE (0 parked, 3 failing)\n\nTask: fix \\| auth now\nRisk: risky (r1; r\\|2)\n\n| Criterion | Status | Proof | Exit | HEAD | Log |\n|---|---|---|---|---|---|\n' +
+        '| suite | proven | `npm run check` | 0 | aaaaaaaaaaaa | /logs/suite.log |\n| integrity | failing | `integrity.ts` | 1 | aaaaaaaaaaaa | /logs/i.log |\n' +
+        '| hello | unproven | `node x.js` | - | - | - |\n| bye | unproven | `node y.js` | - | - | - |\n\nAssumptions (0):\n\nNeeds a human (0):\n\nAttempts: hello 1, bye 2\n' +
+        'Budget: 0 of 4 h, 0 of 15 rounds\n\nOpen:\n- integrity: failing (exit 1; log /logs/i.log)\n- hello: unproven (never proven)\n- bye: unproven (never proven)\n\nResume: resume here\n',
+    );
   });
 });

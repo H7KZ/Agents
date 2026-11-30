@@ -67,13 +67,15 @@ export function configPath(home: string, root: string): string {
 
 /** The repo's full check when the config does not name one: `check`, then `test` npm scripts, then a Makefile `check` target. */
 export function deriveCheck(packageJson: string | null, makefile: string | null): string | null {
+  let parsed: unknown = null;
   try {
-    const scripts = (JSON.parse(packageJson ?? 'null') as { scripts?: Record<string, unknown> } | null)?.scripts;
-    if (typeof scripts?.check === 'string') return 'npm run check';
-    if (typeof scripts?.test === 'string') return 'npm test';
+    parsed = JSON.parse(packageJson ?? 'null');
   } catch {
     // Not JSON: fall through to the Makefile.
   }
+  const scripts = (parsed as { scripts?: Record<string, unknown> } | null)?.scripts;
+  if (typeof scripts?.check === 'string') return 'npm run check';
+  if (typeof scripts?.test === 'string') return 'npm test';
   return makefile !== null && /^check\s*:/m.test(makefile) ? 'make check' : null;
 }
 
@@ -104,14 +106,12 @@ function flags(args: string[], single: string[], multi: string[] = [], bare: str
 
 function loadConfig(env: GoalEnv, root: string): { config: Config; path: string } {
   const path = configPath(env.home, root);
-  const text = env.io.read(path);
-  let raw: unknown = null;
-  if (text !== null) {
-    try {
-      raw = JSON.parse(text);
-    } catch {
-      throw new Failure(`config ${path} is not valid JSON`);
-    }
+  let raw: unknown;
+  try {
+    // A missing file reads as null: the defaults.
+    raw = JSON.parse(env.io.read(path) ?? 'null');
+  } catch {
+    throw new Failure(`config ${path} is not valid JSON`);
   }
   const { config, errors } = parseConfig(raw);
   if (errors.length > 0) throw new Failure(`config ${path}: ${errors.join('; ')}`);
@@ -251,7 +251,7 @@ function prove(place: Place, args: string[], env: GoalEnv): number {
     if (refused !== null) throw new Failure(`proof of ${id} refused by the safety guard: ${refused}. Park it for a human; nothing was run.`);
   }
   let evidence = readEvidence(place, env);
-  let failed = 0;
+  let failed = false;
   for (const id of ids) {
     const c = criteria.criteria.find((x) => x.id === id) as Criteria['criteria'][number];
     const command = proofCommand(env, c.proof);
@@ -269,10 +269,10 @@ function prove(place: Place, args: string[], env: GoalEnv): number {
     const record = makeEvidence(id, command, result.status, result.output, head, before !== '' || after !== before, at, result.ms, log, rerun);
     evidence = { version: 1, records: { ...evidence.records, [id]: record } };
     save(place, 'evidence.json', evidence, env);
-    if (!record.passed) failed += 1;
+    if (!record.passed) failed = true;
     env.out(JSON.stringify({ id, passed: record.passed, exit: record.exit, ms: record.ms, dirty: record.dirty, ...(rerun ? { rerun: true } : {}), log, ...(record.passed ? {} : { tail: record.tail }) }));
   }
-  return failed === 0 ? 0 : 1;
+  return failed ? 1 : 0;
 }
 
 function verdict(place: Place, env: GoalEnv, autoAdd: boolean): { verdict: Verdict; criteria: Criteria; evidence: EvidenceFile; events: ReturnType<typeof readRun> } {
@@ -308,12 +308,13 @@ export function currentVerdict(env: GoalEnv): { verdict: Verdict; place: Place; 
 
 export const saveGateState = (place: Place, state: { fingerprint: string; blocks: number }, env: GoalEnv): void => save(place, 'gate.json', state, env);
 export const readGateState = (place: Place, env: GoalEnv): { fingerprint: string; blocks: number } => {
+  let raw: { fingerprint?: unknown; blocks?: unknown } | null;
   try {
-    const raw = JSON.parse(env.io.read(file(place, 'gate.json')) ?? 'null') as { fingerprint?: unknown; blocks?: unknown } | null;
-    return typeof raw?.fingerprint === 'string' && typeof raw.blocks === 'number' ? { fingerprint: raw.fingerprint, blocks: raw.blocks } : { fingerprint: '', blocks: 0 };
+    raw = JSON.parse(env.io.read(file(place, 'gate.json')) ?? 'null') as { fingerprint?: unknown; blocks?: unknown } | null;
   } catch {
     return { fingerprint: '', blocks: 0 };
   }
+  return typeof raw?.fingerprint === 'string' && typeof raw.blocks === 'number' ? { fingerprint: raw.fingerprint, blocks: raw.blocks } : { fingerprint: '', blocks: 0 };
 };
 
 /** The real environment, for the CLI and the Stop hook. */

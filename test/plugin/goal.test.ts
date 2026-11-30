@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { configPath, currentVerdict, deriveCheck, goalDir, guardCheck, main, readGateState, realEnv, saveGateState, shellExec, type Exec, type GoalEnv } from '../../plugins/h7/scripts/goal.ts';
+import { changedPaths, configPath, currentVerdict, deriveCheck, goalDir, guardCheck, main, readGateState, realEnv, saveGateState, shellExec, type Exec, type GoalEnv } from '../../plugins/h7/scripts/goal.ts';
 import { goalGate, MAX_IDLE_BLOCKS } from '../../plugins/h7/scripts/goal-gate.ts';
 import type { JournalIo, Stat } from '../../plugins/h7/scripts/run-journal.ts';
 import { placeOf } from '../../plugins/h7/scripts/workspace.ts';
+import { git, initRepo, tmpDir } from '../../scripts/test/helpers.ts';
 
 const NOW = new Date('2026-11-30T10:00:00.000Z');
 const ROOT = join('/', 'repo');
@@ -536,6 +538,49 @@ describe('goal Stop gate', () => {
     run(w, 'begin');
     assert.match(JSON.parse(gate(w).stdout).reason, /\(\+4 more: goal.ts done\)/);
   });
+
+  it('prints exactly the first six reasons, joined by "; ", and the overflow count only past six', () => {
+    const withTasks = (n: number): World => {
+      const w = world();
+      run(w, 'init', '--task', 'x');
+      for (let i = 0; i < n; i += 1) run(w, 'add', '--id', `c${i}`, '--text', 't', '--proof', 'p');
+      run(w, 'begin');
+      return w;
+    };
+    const six = gate(withTasks(4));
+    assert.equal(six.stderr, '');
+    const sixReason = JSON.parse(six.stdout).reason as string;
+    assert.equal(sixReason, 'NOT DONE (0 parked, 6 failing): suite: unproven (never proven); integrity: unproven (never proven); c0: unproven (never proven); c1: unproven (never proven); c2: unproven (never proven); c3: unproven (never proven). Keep going: fix, commit, goal.ts prove <id>, goal.ts done. Park what needs a human (run-journal.ts park).');
+    const seven = JSON.parse(gate(withTasks(5)).stdout).reason as string;
+    assert.equal(seven.split('; ').length, 6);
+    assert.ok(!seven.includes('c4:'), seven);
+    assert.match(seven, /c3: unproven \(never proven\) \(\+1 more: goal.ts done\)\. Keep going/);
+  });
+
+  it('reads cwd from the hook input only when it is a non-empty string', () => {
+    const seen: string[] = [];
+    const spy = (cwd: string): GoalEnv => {
+      seen.push(cwd);
+      return { ...world(), cwd: join('/', 'nowhere') };
+    };
+    for (const input of ['{"cwd":""}', '{"cwd":5}', '{}']) goalGate(input, spy, '/fallback');
+    goalGate('{"cwd":"/given"}', spy, '/fallback');
+    assert.deepEqual(seen, ['/fallback', '/fallback', '/fallback', '/given']);
+  });
+
+  it('resets the stored gate state when it lets the session stop', () => {
+    const place = placeOf(ROOT, undefined, HOME);
+    const file = join(goalDir(place), 'gate.json');
+    const b = begun();
+    for (let i = 0; i < MAX_IDLE_BLOCKS; i += 1) gate(b);
+    const blocked = JSON.parse(b.files[file] as string) as { fingerprint: string; blocks: number };
+    assert.equal(blocked.blocks, MAX_IDLE_BLOCKS);
+    gate(b);
+    assert.deepEqual(JSON.parse(b.files[file] as string), { fingerprint: blocked.fingerprint, blocks: 0 });
+    run(b, 'prove', '--all');
+    gate(b);
+    assert.deepEqual(JSON.parse(b.files[file] as string), { fingerprint: '', blocks: 0 });
+  });
 });
 
 describe('goal human-only steps and guarded proofs', () => {
@@ -586,5 +631,306 @@ describe('goal edge inputs', () => {
     assert.match(w.errs[0] as string, /bad criterion id: ""/);
     assert.equal(run(w, 'add', '--id', 'n', '--proof', 'p'), 2);
     assert.match(w.errs[0] as string, /text must be/);
+  });
+});
+
+describe('goal.ts, exactly', () => {
+  it('prints the whole usage for an unknown command or a malformed assume', () => {
+    const usage = [
+      'usage: goal.ts init --task <text> [--paths <p1,p2>] [--raise <reason>]... [--replace]',
+      '       goal.ts add --id <id> --text <text> --proof <command> [--kind check|e2e] [--covers <glob>]...',
+      '       goal.ts confirm            (a human, after reading the criteria)',
+      '       goal.ts begin',
+      '       goal.ts prove <id>... | --all [--timeout <seconds>]',
+      '       goal.ts done | report | show',
+      '       goal.ts assume <json | -> | attempt <json | ->',
+      '       goal.ts config [--set <json>]',
+    ].join('\n');
+    const w = begun();
+    assert.equal(run(w, 'nope'), 2);
+    assert.deepEqual(w.errs, [usage]);
+    assert.equal(run(w, 'assume'), 2);
+    assert.deepEqual(w.errs, [usage]);
+    assert.equal(run(w, 'attempt', '{}', 'extra'), 2);
+    assert.deepEqual(w.errs, [usage]);
+  });
+
+  it('config paths cut long folder names at 40 characters', () => {
+    assert.match(configPath(HOME, join('/', 'x', 'a'.repeat(50))), new RegExp(`[\\\\/]${'a'.repeat(40)}-[0-9a-f]{10}[\\\\/]config\\.json$`));
+  });
+
+  it('derives the check from a Makefile target at the start of a line, spaces allowed before the colon', () => {
+    assert.equal(deriveCheck(null, 'check :\n\tnpm test\n'), 'make check');
+    assert.equal(deriveCheck(null, 'precheck:\n'), null);
+    assert.equal(deriveCheck('null', null), null);
+    const w = world();
+    delete w.files[p('package.json')];
+    w.files[p('Makefile')] = 'check:\n\tgo test ./...\n';
+    assert.equal(run(w, 'init', '--task', 'x'), 0);
+    assert.equal(criteria(w).criteria[0]?.proof, 'make check');
+  });
+
+  it('names every config problem, and a malformed criteria file', () => {
+    const w = world({ [CONFIG]: JSON.stringify({ check: '', budget: { hours: 0 } }) });
+    assert.equal(run(w, 'init', '--task', 'x'), 2);
+    assert.equal(w.errs[0], `config ${CONFIG}: check must be a command string or null; budget.hours must be an integer from 1 to 72`);
+    const b = begun();
+    b.files[CRITERIA] = '{}';
+    assert.equal(run(b, 'show'), 2);
+    assert.equal(b.errs[0], `${CRITERIA} is malformed; it is written only by goal.ts`);
+    b.files[CRITERIA] = 'not json';
+    assert.equal(run(b, 'init', '--task', 'again'), 2);
+    assert.equal(b.errs[0], 'a goal is running here: finish it (goal.ts report) before starting another');
+  });
+
+  it('init makes the goal folder, checks the criteria path, trims and splits --paths', () => {
+    const w = world();
+    assert.equal(run(w, 'init', '--task', 'x', '--paths', 'src/a.ts, .github/workflows/ci.yml,,'), 0);
+    assert.ok(w.dirs.has(p('.h7', 'goal')));
+    assert.ok(criteria(w).risk.reasons.some((r) => r.includes('.github/workflows/ci.yml')), JSON.stringify(criteria(w).risk));
+    const v = world();
+    v.io.pathProblem = (path) => (path === CRITERIA ? 'criteria path is a link' : null);
+    assert.equal(run(v, 'init', '--task', 'x'), 2);
+    assert.match(v.errs[0] as string, /criteria path is a link; nothing written/);
+  });
+
+  it('add checks only a non-empty proof with the guard', () => {
+    const w = world();
+    run(w, 'init', '--task', 'x');
+    w.refuse = 'blocked';
+    assert.equal(run(w, 'add', '--id', 'a', '--text', 't'), 2);
+    assert.match(w.errs[0] as string, /proof must be a command/);
+  });
+
+  it('asks git exactly for status and the baseline, and keeps only precious ignored files', () => {
+    const w = world();
+    const calls: string[] = [];
+    const git = w.git;
+    w.git = (args, cwd) => {
+      calls.push(args.join(' '));
+      return git(args, cwd);
+    };
+    w.ignored = '.envrc\0x.db.bak\0node_modules/a.js\0keys/id.pem\0';
+    begun(w);
+    assert.ok(calls.includes('ls-files --others --exclude-standard --full-name -z'), calls.join('\n'));
+    assert.ok(calls.includes('ls-files --others --ignored --exclude-standard --full-name -z'), calls.join('\n'));
+    assert.deepEqual(JSON.parse(w.files[p('.h7', 'goal', 'baseline.json')] as string).files, ['.envrc', 'keys/id.pem', 'notes.txt']);
+    run(w, 'prove', 'hello');
+    assert.ok(calls.includes('status --porcelain --untracked-files=normal'), calls.join('\n'));
+  });
+
+  it('begin prints the resume command', () => {
+    const w = world();
+    run(w, 'init', '--task', 'x');
+    run(w, 'add', '--id', 'hello', '--text', 't', '--proof', 'p');
+    assert.equal(run(w, 'begin'), 0);
+    assert.equal(last(w).resume, '/h7:goal resume');
+  });
+
+  it('prove: timeout in milliseconds (also for the rerun), 1 second allowed, log names without colons', () => {
+    const w = begun();
+    const timeouts: number[] = [];
+    const exec = w.exec;
+    w.exec = (command, dir, ms) => {
+      timeouts.push(ms);
+      return exec(command, dir, ms);
+    };
+    w.results = [{ status: 1, output: 'flaky', ms: 1 }, { status: 0, output: 'ok', ms: 1 }];
+    assert.equal(run(w, 'prove', 'suite', '--timeout', '1'), 0);
+    assert.deepEqual(timeouts, [1000, 1000]);
+    assert.equal(run(w, 'prove', 'hello', '--timeout', '0'), 2);
+    assert.equal(w.errs[0], '--timeout must be a positive integer of seconds');
+    run(w, 'add', '--id', 'e2e:login', '--text', 't', '--proof', 'e', '--kind', 'e2e');
+    run(w, 'prove', 'e2e:login');
+    assert.equal(last(w).log, join(goalDir(placeOf(ROOT, undefined, HOME)), 'logs', 'e2e-login-2026-11-30T10-00-00-000Z.log'));
+  });
+
+  it('prove exits 1 when any proof fails, even after one passes', () => {
+    const w = begun();
+    w.results = [{ status: 1, output: 'no', ms: 1 }, { status: 0, output: 'ok', ms: 1 }];
+    assert.equal(run(w, 'prove', 'hello', 'integrity'), 1);
+  });
+
+  it('done reads the journal and the tree', () => {
+    const w = begun();
+    for (const h of ['a', 'b', 'c']) assert.equal(run(w, 'attempt', JSON.stringify({ criterion: 'hello', hypothesis: h, change: 'x' })), 0);
+    run(w, 'done');
+    assert.ok((last(w).reasons as string[]).some((r) => r.startsWith('hello: exhausted')), JSON.stringify(last(w)));
+    w.status = ' M a.ts\n';
+    run(w, 'done');
+    assert.ok((last(w).reasons as string[]).includes('uncommitted changes: commit, then prove again at the new HEAD'));
+  });
+
+  it('features the change touches get an e2e criterion from done and report, never from a draft or the Stop gate', () => {
+    const features = JSON.stringify({ features: [{ name: 'login', paths: ['src/**'], e2e: 'npm run e2e' }] });
+    const draft = world({ [CONFIG]: features });
+    draft.changedPaths = ['src/a.ts'];
+    run(draft, 'init', '--task', 'x');
+    run(draft, 'done');
+    assert.deepEqual(criteria(draft).criteria.map((c) => c.id), ['suite', 'integrity']);
+    const b = begun(world({ [CONFIG]: features }));
+    b.changedPaths = ['src/a.ts'];
+    currentVerdict(b);
+    assert.deepEqual(criteria(b).criteria.map((c) => c.id), ['suite', 'integrity', 'hello']);
+    run(b, 'report');
+    assert.deepEqual(criteria(b).criteria.map((c) => c.id), ['suite', 'integrity', 'hello', 'e2e:login']);
+  });
+
+  it('the Stop gate needs both a begun time and a run, and its fingerprint follows the evidence', () => {
+    const b = begun();
+    const c = criteria(b);
+    b.files[CRITERIA] = JSON.stringify({ ...c, run: null });
+    assert.equal(currentVerdict(b), null);
+    b.files[CRITERIA] = JSON.stringify(c);
+    b.results = [{ status: 1, output: 'one', ms: 1 }];
+    run(b, 'prove', 'hello');
+    const first = currentVerdict(b)?.fingerprint;
+    b.results = [{ status: 1, output: 'two', ms: 1 }];
+    run(b, 'prove', 'hello');
+    assert.notEqual(currentVerdict(b)?.fingerprint, first);
+  });
+
+  it('gate state needs a string fingerprint and a number of blocks, and survives a missing file', () => {
+    const b = begun();
+    const place = placeOf(ROOT, undefined, HOME);
+    const gate = join(goalDir(place), 'gate.json');
+    assert.deepEqual(readGateState(place, b), { fingerprint: '', blocks: 0 });
+    b.files[gate] = '{"fingerprint":"f"}';
+    assert.deepEqual(readGateState(place, b), { fingerprint: '', blocks: 0 });
+    b.files[gate] = '{"fingerprint":"f","blocks":"2"}';
+    assert.deepEqual(readGateState(place, b), { fingerprint: '', blocks: 0 });
+  });
+
+  it('assume and attempt data: JSON objects only, each problem named', () => {
+    const w = begun();
+    assert.equal(run(w, 'assume', '{'), 2);
+    assert.equal(w.errs[0], 'data is not valid JSON');
+    for (const bad of ['null', '[]', '5']) {
+      assert.equal(run(w, 'attempt', bad), 2);
+      assert.equal(w.errs[0], 'attempt data must be a JSON object', bad);
+    }
+  });
+
+  it('config --set: allowed on a draft, objects only, every problem named, written under ~/.h7', () => {
+    const w = world();
+    run(w, 'init', '--task', 'x');
+    const writes: Array<[string, string | undefined]> = [];
+    const write = w.io.write;
+    w.io.write = (path, text, contain) => {
+      writes.push([path, contain]);
+      write(path, text, contain);
+    };
+    assert.equal(run(w, 'config', '--set', '[1]'), 2);
+    assert.equal(w.errs[0], '--set needs a JSON object');
+    assert.equal(run(w, 'config', '--set', '{"check":"","budget":{"hours":0}}'), 2);
+    assert.equal(w.errs[0], 'check must be a command string or null; budget.hours must be an integer from 1 to 72');
+    assert.equal(w.files[CONFIG], undefined);
+    assert.equal(run(w, 'config', '--set', '{"check":"make it"}'), 0);
+    assert.ok(w.dirs.has(join(CONFIG, '..')));
+    assert.deepEqual(writes, [[CONFIG, join(HOME, '.h7')]]);
+  });
+
+  it('outside a repository, says so; an unexpected error is prefixed', () => {
+    const w = world();
+    assert.equal(main(['show'], { ...w, cwd: join('/', 'nowhere') }), 2);
+    assert.deepEqual(w.errs, ['not inside a git repository']);
+    const b = begun();
+    b.git = () => {
+      throw new Error('boom');
+    };
+    assert.equal(run(b, 'done'), 2);
+    assert.deepEqual(b.errs, ['goal failed: boom']);
+  });
+
+  it('show lists the criteria as stored', () => {
+    const w = begun();
+    run(w, 'show');
+    assert.deepEqual(last(w).criteria, [
+      { id: 'suite', kind: 'suite', text: "The repo's full local check passes at the final HEAD", proof: 'npm run check', covers: [] },
+      { id: 'integrity', kind: 'integrity', text: 'No test was deleted, skipped, weakened or suppressed', proof: null, covers: [] },
+      { id: 'hello', kind: 'check', text: 'prints hi', proof: 'node hello.js', covers: [] },
+    ]);
+  });
+
+  it('shellExec spawns with exactly these options', () => {
+    let seen: unknown;
+    shellExec('x', '/d', 5000, ((_command: string, options: unknown) => {
+      seen = options;
+      return { status: 0, stdout: '', stderr: '' };
+    }) as never);
+    assert.deepEqual(seen, { cwd: '/d', shell: true, encoding: 'utf8', timeout: 5000, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  });
+
+  it('guardCheck asks the guard as a Bash PreToolUse call in default permission mode', () => {
+    let stdin = '';
+    guardCheck('ls', '/d', ((input: string) => {
+      stdin = input;
+      return { code: 0, stdout: '', stderr: '' };
+    }) as never);
+    assert.deepEqual(JSON.parse(stdin), { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: '/d', permission_mode: 'default' });
+  });
+});
+
+describe('goal real environment (in-process so mutation runs see it; goal.e2e.ts drives the full flow)', () => {
+  it('runs commands, asks the guard and git, reads the unattended flag and lists changed paths', () => {
+    const repo = initRepo(tmpDir());
+    writeFileSync(join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'a');
+    git(repo, 'switch', '-q', '-c', 'feat');
+    writeFileSync(join(repo, 'x.ts'), 'x\n');
+    assert.deepEqual(changedPaths(repo), ['x.ts']);
+    const env = realEnv(repo);
+    assert.deepEqual(env.changed(repo), ['x.ts']);
+    writeFileSync(join(repo, 'check.js'), 'process.stdout.write("hi");\n');
+    assert.equal(env.exec('node check.js', repo, 60000).output, 'hi');
+    assert.equal(env.guard('node check.js', repo), null);
+    assert.match(env.guard('git push --force origin main', repo) as string, /force-push-protected/);
+    const saved = process.env.H7_UNATTENDED;
+    try {
+      process.env.H7_UNATTENDED = '1';
+      assert.equal(env.unattended(), true);
+      delete process.env.H7_UNATTENDED;
+      assert.equal(env.unattended(), false);
+    } finally {
+      if (saved === undefined) delete process.env.H7_UNATTENDED;
+      else process.env.H7_UNATTENDED = saved;
+    }
+    const lines: string[] = [];
+    const log = console.log;
+    const error = console.error;
+    console.log = (t: string) => lines.push(`out ${t}`);
+    console.error = (t: string) => lines.push(`err ${t}`);
+    try {
+      env.out('a');
+      env.err('b');
+    } finally {
+      console.log = log;
+      console.error = error;
+    }
+    assert.deepEqual(lines, ['out a', 'err b']);
+  });
+});
+
+describe('goal.ts, remaining edges', () => {
+  it('an e2e criterion alone is enough to begin; prove makes the logs folder', () => {
+    const w = world();
+    run(w, 'init', '--task', 'x');
+    run(w, 'add', '--id', 'e2e:login', '--text', 't', '--proof', 'e', '--kind', 'e2e');
+    assert.equal(run(w, 'begin'), 0, w.errs.join());
+    run(w, 'prove', 'e2e:login');
+    assert.ok(w.dirs.has(join(goalDir(placeOf(ROOT, undefined, HOME)), 'logs')));
+  });
+
+  it('config --set refuses a JSON number', () => {
+    const w = world();
+    assert.equal(run(w, 'config', '--set', '5'), 2);
+    assert.equal(w.errs[0], '--set needs a JSON object');
+  });
+
+  it('the Stop gate ignores a goal with a run but no begun time', () => {
+    const b = begun();
+    b.files[CRITERIA] = JSON.stringify({ ...criteria(b), begun: null });
+    assert.equal(currentVerdict(b), null);
   });
 });
