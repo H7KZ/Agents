@@ -136,7 +136,7 @@ describe('goal criteria', () => {
     assert.throws(() => addCriterion(running, { id: 'y', text: 't', kind: 'check', proof: 'p', covers: ['db/**'] }, NOW), /covers can only be set before begin/);
   });
 
-  it('add-only: every earlier criterion survives any sequence of additions unchanged', () => {
+  it('add-only, every earlier criterion survives any sequence of additions unchanged', () => {
     fc.assert(
       fc.property(fc.array(fc.stringMatching(/^[a-z][a-z0-9]{0,6}$/), { maxLength: 15 }), (ids) => {
         let c = goal([], null);

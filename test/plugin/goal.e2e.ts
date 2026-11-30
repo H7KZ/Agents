@@ -75,7 +75,8 @@ describe('goal end to end (real git, real processes)', SLOW, () => {
     g('init', '--task', 'x');
     g('add', '--id', 'hello', '--text', 't', '--proof', 'node check.js');
     g('begin');
-    writeFileSync(join(repo, 'a.test.js'), "test.skip('a', () => { assert(1) })\n");
+    // The marker is split so this file never trips the integrity check it exercises.
+    writeFileSync(join(repo, 'a.test.js'), "test.sk~ip('a', () => { assert(1) })\n".replace('~', ''));
     git(repo, 'commit', '-q', '-am', 'skip it');
     const r = g('prove', 'integrity');
     assert.equal(r.status, 1);
