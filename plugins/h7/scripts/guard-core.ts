@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { createGit, snapshotRunner, spawnRunner, type Runner } from './git.ts';
 import { realDisk, type Disk } from './gitfiles.ts';
@@ -125,17 +125,25 @@ const TRUST_COMMAND = (text: string): boolean => {
 // Goal records (criteria, evidence, deletion baseline, gate state, integrity allow-list) are written only by goal.ts, attended or not (ADR 0016).
 // The path form covers repo mode (.h7/goal) and, by file name, a workspace state dir anywhere.
 const GOAL_PATH = /[\\/]\.h7[\\/]goal(?:[\\/]|$)|[\\/]goal[\\/](?:criteria|evidence|baseline|gate|integrity-allow)\.json$/i;
-const GOAL_NAMES = /\.h7[\\/]+goal(?![\w.-])|goal[\\/]+(?:criteria|evidence|baseline|gate|integrity-allow)\.json/i;
+// Matched per token after normalisation (forward slashes, ./ and x/.. resolved), so every check is linear in the command length.
+const GOAL_NAMES = /(?:^|\/)\.h7\/goal(?:\/|$)|(?:^|\/)goal\/(?:criteria|evidence|baseline|gate|integrity-allow)\.json$/i;
 // A glob or variable anywhere under .h7 could name the goal records; so could removing or moving .h7 itself.
-const GOAL_WILD = /\.h7[\\/]+[^\s;&|]*[*?[$]/i;
-const H7_WHOLE = /(?:^|[\s;&|(])(?:rm|rmdir|del|erase|rd|remove-item|ri|mv|move-item|move|mi)\b[^;&|]*?\s\S*\.h7[\\/]*(?=\s|$|[;&|)])/i;
+const GOAL_WILD = /(?:^|\/)\.h7\/.*[*?[$]/i;
+const H7_DIR = /(?:^|\/)\.h7\/?$/i;
+const MOVE_OR_DELETE = new Set(['rm', 'rmdir', 'del', 'erase', 'rd', 'remove-item', 'ri', 'mv', 'move-item', 'move', 'mi']);
 /**
- * Shell text naming the goal records, matched after dropping quotes, backticks and carets (and once more without backslashes, for
- * shell escapes like .h\7), so quoting cannot split the name.
+ * Shell text naming the goal records: tokens split on shell separators after dropping quotes, backticks and carets (and once more without
+ * backslash escapes, for .h\7), each path token normalised, so quoting, dot segments and repeated separators cannot hide the name.
  */
 const GOAL_MENTION = (text: string): boolean => {
   const plain = text.replace(/["'`^]/g, '');
-  return [plain, plain.replace(/\\(?=[^\s\\/])/g, '')].some((form) => GOAL_NAMES.test(form) || GOAL_WILD.test(form) || H7_WHOLE.test(form));
+  for (const form of [plain, plain.replace(/\\(?=[^\s\\/])/g, '')]) {
+    if (!/h7|goal[\\/]/i.test(form)) continue;
+    const tokens = form.split(/[\s;&|()<>,=]+/).filter((t) => t !== '').map((t) => (/[\\/]/.test(t) ? posix.normalize(t.replace(/\\/g, '/')) : t));
+    if (tokens.some((t) => GOAL_NAMES.test(t) || GOAL_WILD.test(t))) return true;
+    if (tokens.some((t) => MOVE_OR_DELETE.has(t.toLowerCase())) && tokens.some((t) => H7_DIR.test(t))) return true;
+  }
+  return false;
 };
 const GOAL_REASON = 'goal records (criteria, evidence, baseline, integrity allow-list) are written only by goal.ts; never edit them by hand';
 // Confirming a risky goal and changing the machine config are the person's decisions: the agent never runs them. The person types

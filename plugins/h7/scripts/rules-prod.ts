@@ -12,7 +12,11 @@ export const DB_CLIENTS: ReadonlySet<string> = new Set(['psql', 'pg_dump', 'pg_r
 
 const TARGET_OPTION = /^--?(?:context|kube-context|profile|env|environment|stage|stack|app|project|subscription|e|s|a)$/;
 /** Variables that name the deployment environment by value (NODE_ENV is left out: production builds are everyday local work). */
-const ENV_KEYS = /^(?:APP_ENV|ENV|ENVIRONMENT|STAGE|DEPLOY_ENV|RAILS_ENV|RACK_ENV|ASPNETCORE_ENVIRONMENT|FLASK_ENV|MIX_ENV|AWS_PROFILE|KUBECONTEXT)$/i;
+const ENV_KEYS = /^(?:APP_ENV|ENV|ENVIRONMENT|STAGE|DEPLOY_ENV|RAILS_ENV|RACK_ENV|ASPNETCORE_ENVIRONMENT|FLASK_ENV|MIX_ENV|AWS_PROFILE|AWS_DEFAULT_PROFILE|KUBECONTEXT|KUBE_CONTEXT|CLOUDSDK_CORE_PROJECT|GOOGLE_CLOUD_PROJECT|PULUMI_STACK|HEROKU_APP|FLY_APP|AZURE_SUBSCRIPTION|SLS_STAGE|TF_WORKSPACE)$/i;
+/** Variables a database client reads its server from. */
+const DB_HOST_KEYS = /^(?:PGHOST|PGHOSTADDR|MYSQL_HOST|REDIS_HOST|MONGO_HOST|DATABASE_URL|PGDATABASE)$/i;
+/** Words after which a cloud CLI positional switches the active context, project or stack (gcloud config set project x, pulumi stack select x). */
+const SWITCH_WORDS = new Set(['use-context', 'select', 'set', 'use', 'switch']);
 const PROD_NAME = /(?:^|_)PROD(?:UCTION)?(?:_|$)/i;
 const PROD_VALUE = /prod/i;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0', '']);
@@ -25,9 +29,15 @@ function optionValues(argv: string[], matches: (name: string) => boolean): Array
   const out: Array<[string, string]> = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] as string;
+    if (!arg.startsWith('-')) continue;
     const eq = arg.indexOf('=');
+    // A joined short option (-sprod, -hdb.example.com) carries its value after the letter.
+    if (eq === -1 && arg.length > 2 && arg[1] !== '-' && matches(arg.slice(0, 2))) {
+      out.push([arg.slice(0, 2), arg.slice(2)]);
+      continue;
+    }
     const name = eq === -1 ? arg : arg.slice(0, eq);
-    if (!arg.startsWith('-') || !matches(name)) continue;
+    if (!matches(name)) continue;
     const value = eq === -1 ? argv[i + 1] : arg.slice(eq + 1);
     if (value !== undefined) out.push([name, value]);
     if (eq === -1) i += 1;
@@ -40,12 +50,15 @@ export function isLocalHost(host: string): boolean {
   const lower = host.toLowerCase();
   // Strip a port only from a name or IPv4 host (one colon at most); a bare IPv6 address keeps its colons.
   const bare = (lower.match(/:/g) ?? []).length > 1 ? lower : lower.replace(/:\d+$/, '');
-  return LOCAL_HOSTS.has(bare) || (!bare.includes('.') && !bare.includes(':'));
+  // A single-label name is a compose or dev-container service; a purely numeric or hex one is an address in disguise, so not local.
+  return LOCAL_HOSTS.has(bare) || (!bare.includes('.') && !bare.includes(':') && !/^(?:\d+|0x[0-9a-f]+)$/.test(bare));
 }
 
-function hostOfUrl(text: string): string | null {
-  const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?(\[[^\]]*\]|[^/:?#,]*)/i.exec(text);
-  return match === null ? null : (match[1] as string);
+/** Hosts named in one argument: a URL's authority, and host= or hostaddr= in a URL query or a conninfo string. */
+function hostsIn(text: string): string[] {
+  const hosts = [...text.matchAll(/(?:^|[\s?&])(?:host|hostaddr)=([^\s&]*)/gi)].map((m) => m[1] as string);
+  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?(\[[^\]]*\]|[^/:?#,]*)/i.exec(text);
+  return url === null ? hosts : [url[1] as string, ...hosts];
 }
 
 /**
@@ -60,13 +73,15 @@ export function evaluateProd(simple: Simple): Decision | null {
   if (PROD_TOOLS.has(name)) {
     const hit = optionValues(argv, (option) => TARGET_OPTION.test(option)).find(([, value]) => PROD_VALUE.test(value));
     if (hit !== undefined) return prod(`${name} ${hit[0]} ${hit[1]}`);
-    const contextSwitch = argv.findIndex((arg) => arg === 'use-context');
-    if (contextSwitch !== -1 && PROD_VALUE.test(argv[contextSwitch + 1] ?? '')) return prod(`${name} use-context ${argv[contextSwitch + 1]}`);
+    const switchAt = argv.findIndex((arg) => SWITCH_WORDS.has(arg));
+    const switched = switchAt === -1 ? undefined : argv.slice(switchAt + 1).find((arg) => !arg.startsWith('-') && PROD_VALUE.test(arg));
+    if (switched !== undefined) return prod(`${name} ${argv[switchAt]} ${switched}`);
     if (name === 'kubectx' && argv.some((arg) => !arg.startsWith('-') && PROD_VALUE.test(arg))) return prod(`kubectx ${argv.join(' ')}`);
   }
   if (DB_CLIENTS.has(name)) {
     const hosts = [
-      ...argv.map(hostOfUrl).filter((host): host is string => host !== null),
+      ...argv.flatMap(hostsIn),
+      ...Object.entries(env).filter(([key]) => DB_HOST_KEYS.test(key)).flatMap(([, value]) => (value.includes('://') || value.includes('=') ? hostsIn(value) : [value])),
       ...optionValues(argv, (option) => option === '-h' || option === '--host').map(([, value]) => value),
     ];
     const remote = hosts.find((host) => !isLocalHost(host));

@@ -103,3 +103,10 @@ describe('goal records cannot be named around the check', () => {
     for (const command of ['cat .h7/*/evidence.json', 'ls .h7', 'mkdir -p .h7', 'node verify-state.ts set unit pass', 'rm -rf .h7x', 'rm -rf build/.h7cache']) assert.equal(shell(command).code, 0, command);
   });
 });
+
+describe('goal records behind dot segments', () => {
+  it('.h7/./goal and .h7/x/../goal read as .h7/goal', () => {
+    for (const command of ['echo x > .h7/./goal/evidence.json', 'echo x > .h7/x/../goal/evidence.json', 'echo x > .h7/a/b/../../goal/c', 'cp y ./.h7//goal/z']) assert.match(shell(command).stderr, /\[goal-records\]/, command);
+    assert.equal(shell('echo x > .h7/goal-notes/../notes.md').code, 0);
+  });
+});

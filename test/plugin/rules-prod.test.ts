@@ -53,3 +53,21 @@ describe('production targets', () => {
     assert.ok(DB_CLIENTS.has('psql'));
   });
 });
+
+describe('production targets past parser tricks', () => {
+  it('joined short options, switch subcommands, CLI target variables', () => {
+    for (const command of ['pulumi preview -sprod', 'kubectl get pods -eprod', 'gcloud config set project acme-prod', 'pulumi stack select org/prod', 'az account set --subscription prod-sub', 'kubectl config use-context prod', 'PULUMI_STACK=prod pulumi preview', 'CLOUDSDK_CORE_PROJECT=acme-prod gcloud run services list', 'TF_WORKSPACE=production terraform plan']) {
+      assert.equal(ruleOf(command), 'ask:production-target', command);
+    }
+    for (const command of ['gcloud config set project acme-dev', 'pulumi stack select dev', 'pulumi preview -sdev']) assert.equal(ruleOf(command), null, command);
+  });
+
+  it('database hosts from conninfo, URL query, joined -h, numeric hosts and client variables', () => {
+    for (const command of ['psql "host=db.example.com dbname=app"', 'psql "postgres:///app?host=db.example.com"', 'psql -hdb.example.com', 'psql -h 2130706433', 'psql -h 0x7f000001', 'PGHOST=db.example.com psql', 'DATABASE_URL=postgres://u@db.example.com/x psql', 'PGHOST=x psql "hostaddr=10.1.2.3"', 'MYSQL_HOST=host=db.example.com mysql']) {
+      assert.equal(ruleOf(command), 'ask:production-target', command);
+    }
+    for (const command of ['psql "host=localhost dbname=app"', 'PGHOST=db psql', 'psql -hlocalhost', 'PGHOST=127.0.0.1 psql']) assert.equal(ruleOf(command), null, command);
+    assert.ok(!isLocalHost('2130706433'));
+    assert.ok(!isLocalHost('0x7f000001'));
+  });
+});
