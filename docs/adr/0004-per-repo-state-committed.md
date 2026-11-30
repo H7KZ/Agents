@@ -1,5 +1,5 @@
 # 0004. Per-repo state committed in each target repo
-Status: accepted (2026-11-15)
+Status: superseded by 0017 (2026-11-30)
 ## Context
 Each target repo needs its own verification recipe, feature map and agent rules. Machines must not diverge on repo-specific knowledge.
 ## Decision

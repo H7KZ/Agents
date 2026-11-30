@@ -15,3 +15,5 @@
 - [0013](0013-runtime-typescript-node.md): TypeScript on Node type stripping
 - [0014](0014-learning-loop-retro.md): learning loop via retro and proposal queue
 - [0015](0015-build-order.md): build order, a real web project first
+- [0016](0016-autonomous-goal-driver.md): autonomous goal driver with deterministic evidence
+- [0017](0017-native-gates-no-h7-in-repos.md): native repo gates, nothing h7 in target repos

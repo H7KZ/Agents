@@ -1,5 +1,5 @@
 # 0005. Invocation: driver command plus standalone phase skills
-Status: accepted (2026-11-15)
+Status: accepted (2026-11-15); driver part superseded by 0016 (2026-11-30)
 ## Context
 The workflow has seven phases that must run in order, but each phase must also be usable alone. The model must not trigger these skills by accident.
 ## Decision

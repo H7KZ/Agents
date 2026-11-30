@@ -3,6 +3,11 @@
 Universal, cross-repo agent workflow for Claude Code, packaged as the `h7` plugin from the H7KZ/Agents marketplace.
 Settled in a grilling session on 2026-11-15. Research: `docs/research/`. Each decision has an ADR in `docs/adr/`.
 
+> **Redesign accepted 2026-11-30, being built (grilling session, research `docs/research/2026-11-30-autonomous-goal-governance.md`).**
+> [ADR 0016](adr/0016-autonomous-goal-driver.md): `/h7:goal <task>` replaces `/h7:work`: frozen criteria with h7-run, HEAD-bound evidence; risk-gated confirm; typed assumptions and attempts; test-integrity check; MCP verb guard; ship by risk class; script-generated report.
+> [ADR 0017](adr/0017-native-gates-no-h7-in-repos.md): no h7 files in target repos; governance lives in AGENTS.md, native tool configs, CI and git hooks; h7 state per machine.
+> Decisions 4, 5, 7, 11, 12 and 15 below are amended by those ADRs; the sections below describe the code as it is until each step lands.
+
 ## Goal
 
 Trust agent output by investing in the agent's environment, not by reading every diff (Lauren Tan, "All Code Is Slop").
