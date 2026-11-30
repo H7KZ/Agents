@@ -58,6 +58,73 @@ describe('goal deletion baseline', () => {
     assert.equal(evaluateBaseline({ name: 'rm', argv: ['x.txt'], raw: 'rm', env: {} }, '/repo', ctx), null);
   });
 
+  it('reads the move destination from -t, --target-directory and -Destination, not from the last operand', () => {
+    for (const command of ['mv -t dest notes.txt', 'mv --target-directory=dest notes.txt', 'mv --target-directory dest notes.txt', 'mv -tdest notes.txt', 'mv -ft dest notes.txt', 'mv --target dest notes.txt', 'mv notes.txt -t dest']) {
+      assert.equal(run(command), 'ask:goal-baseline', command);
+    }
+    for (const command of ['Move-Item notes.txt -Destination x', 'Move-Item -Destination x notes.txt', 'Move-Item -Destination:x -Path notes.txt', 'Move-Item -Dest x -LiteralPath notes.txt', 'mi -Force notes.txt x', 'move /Y notes.txt x', 'Move-Item a.txt,notes.txt x']) {
+      assert.equal(run(command, undefined, { dialect: 'ps' }), 'ask:goal-baseline', command);
+    }
+    assert.equal(run('mv notes.txt -Destination x'), 'ask:goal-baseline');
+    for (const command of ['mv -t notes.txt a.txt', 'mv --target-directory=notes.txt a.txt', 'mv -T a.txt notes.txt', 'mv -S .bak a.txt notes.txt', 'mv --suffix=.bak --backup=numbered -bfinuvZ a.txt notes.txt', 'mv --update=older --context a.txt notes.txt', 'mv - notes.txt']) {
+      assert.equal(run(command), null, command);
+    }
+    for (const command of ['Move-Item -Destination notes.txt a.txt', 'Move-Item a.txt notes.txt -Force:$true -WhatIf', 'Move-Item -Path a.txt -Filter *.txt notes.txt', 'Move-Item a.txt -ea Stop notes.txt -ErrorVariable:e']) {
+      assert.equal(run(command, undefined, { dialect: 'ps' }), null, command);
+    }
+  });
+
+  it('honors -- in moves: every later word is an operand', () => {
+    assert.equal(run('mv -- -t notes.txt dest'), 'ask:goal-baseline');
+    assert.equal(run('mv -- -t a.txt notes.txt'), null);
+    assert.deepEqual(removedPaths({ name: 'mv', argv: ['--', '-t', 'a', 'dest'], raw: 'mv', env: {} }), ['-t', 'a']);
+    assert.deepEqual(removedPaths({ name: 'move-item', argv: ['--', '-Destination', 'b'], raw: 'Move-Item', env: {} }), ['-Destination']);
+  });
+
+  it('knows exactly which operands a move takes away', () => {
+    const moved = (name: string, ...argv: string[]) => removedPaths({ name, argv, raw: name, env: {} });
+    assert.deepEqual(moved('mv', '-t', 'dest', 'a', 'b'), ['a', 'b']);
+    assert.deepEqual(moved('mv', '--target-directory=dest', 'a'), ['a']);
+    assert.deepEqual(moved('mv', 'a', 'b', 'dest'), ['a', 'b']);
+    assert.deepEqual(moved('mv', 'a'), ['a'], 'the Move-Item reading moves it into the current directory');
+    assert.deepEqual(moved('mv', '-v', 'a'), ['a']);
+    assert.deepEqual(moved('move-item', 'a', '-Destination', 'x'), ['a']);
+    assert.deepEqual(moved('move-item', '-Destination', 'x', 'a'), ['a']);
+    assert.deepEqual(moved('move-item', '-LP', 'a', 'x'), ['a']);
+    assert.deepEqual(moved('move-item', 'a,b', 'x'), ['a', 'b']);
+    assert.deepEqual(moved('move-item', 'a'), ['a']);
+    assert.deepEqual(moved('move', '/y', 'a', 'x'), ['a']);
+    assert.deepEqual(moved('mv', 'a', '-Destination', 'x'), ['a']);
+  });
+
+  it('fails closed on move options it cannot parse', () => {
+    for (const command of ['mv --bogus notes2 x', 'mv -q a b', 'mv -t', 'mv --target-directory', 'mv --no a b', 'mv --force=yes a b', 'mv -S']) {
+      const d = decide(command, { files: files(['notes.txt']) });
+      assert.equal(d?.rule, 'goal-baseline', command);
+      assert.equal(d?.unattendedBlock, true, command);
+      assert.match(d?.reason as string, /cannot parse the options/, command);
+    }
+    for (const command of ['Move-Item -Bogus a b', 'Move-Item -P a b', 'Move-Item a b c', 'Move-Item a -Destination', 'Move-Item -Path a -Path:b -Destination x y']) {
+      assert.equal(decide(command, { files: files(['notes.txt']), dialect: 'ps' })?.rule, 'goal-baseline', command);
+    }
+    assert.equal(removedPaths({ name: 'mv', argv: ['--bogus', 'a', 'b'], raw: 'mv', env: {} }), null);
+    assert.equal(removedPaths({ name: 'move-item', argv: ['-D', 'x', 'a'], raw: 'Move-Item', env: {} }), null);
+    assert.equal(ruleOf('mv --bogus a b'), null);
+  });
+
+  it('property: whatever its options, a move with a parsed result never drops a baseline operand that is not the destination', () => {
+    const opt = fc.constantFrom('-f', '-i', '-n', '-v', '-b', '-u', '-T', '-Z', '--force', '--verbose', '--backup=t', '--update', '--no-clobber');
+    fc.assert(
+      fc.property(fc.array(opt, { maxLength: 4 }), fc.nat({ max: 3 }), (opts, at) => {
+        const words = ['a.txt', 'notes.txt', 'dest'];
+        const argv = [...words];
+        argv.splice(Math.min(at, argv.length), 0, ...opts);
+        assert.equal(run(`mv ${argv.join(' ')}`), 'ask:goal-baseline');
+      }),
+      { numRuns: runs(100) },
+    );
+  });
+
   it('property: deleting any baseline file by its exact path is never silently allowed', () => {
     const seg = fc.stringMatching(/^[a-z][a-z0-9_.-]{0,6}$/).filter((s) => !s.includes('..') && !/[*?[]/.test(s));
     fc.assert(

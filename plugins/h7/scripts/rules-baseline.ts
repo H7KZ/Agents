@@ -13,11 +13,117 @@ const GLOB = /[*?[]/;
 /** Commands whose targets this rule checks: deleters, unlink, and movers (a move takes the file away from where it was). */
 export const isBaselineCommand = (name: string): boolean => isDeleter(name) || name === 'unlink' || MOVERS.has(name);
 
-/** The paths a command removes from where they are: delete targets, or every operand of a move but the destination. */
-export function removedPaths(simple: Simple): string[] {
+/**
+ * The paths a command removes from where they are: delete targets, or every operand of a move but the destination.
+ * Null when a move's options cannot be parsed, so the caller fails closed.
+ */
+export function removedPaths(simple: Simple): string[] | null {
   if (isDeleter(simple.name)) return parseDeleteArgs(simple.name, simple.argv).targets;
-  const operands = simple.argv.filter((arg) => !arg.startsWith('-'));
-  return simple.name === 'unlink' ? operands : operands.slice(0, -1);
+  if (simple.name === 'unlink') return simple.argv.filter((arg) => !arg.startsWith('-'));
+  if (simple.name !== 'mv') return psMoved(simple.name === 'move' ? simple.argv.filter((arg) => !/^\/-?y$/i.test(arg)) : simple.argv);
+  // mv is also a PowerShell alias of Move-Item: every reading that parses counts, so the stricter union is checked.
+  const gnu = gnuMoved(simple.argv);
+  const ps = psMoved(simple.argv);
+  if (gnu === null) return ps;
+  return ps === null ? gnu : [...new Set([...gnu, ...ps])];
+}
+
+/** The one name `given` stands for among `names`: exact, else the only one it abbreviates; null when unknown or ambiguous. */
+function resolveName(given: string, names: readonly string[]): string | null {
+  if (names.includes(given)) return given;
+  const matches = names.filter((name) => name.startsWith(given));
+  return matches.length === 1 ? (matches[0] as string) : null;
+}
+
+/** GNU mv long options: 'req' takes a value (joined or next word), 'opt' only a joined one, 'none' none. */
+const GNU_LONG: Record<string, 'req' | 'opt' | 'none'> = {
+  backup: 'opt', context: 'opt', debug: 'none', exchange: 'none', force: 'none', help: 'none', interactive: 'none', 'no-clobber': 'none',
+  'no-copy': 'none', 'no-target-directory': 'none', 'strip-trailing-slashes': 'none', suffix: 'req', 'target-directory': 'req', update: 'opt',
+  verbose: 'none', version: 'none',
+};
+const GNU_SHORT_FLAGS = new Set(['b', 'f', 'i', 'n', 'u', 'v', 'T', 'Z']);
+const GNU_SHORT_VALUE = new Set(['S', 't']);
+
+/** The operands GNU mv moves away: all of them with -t, else all but the last. Null on an option getopt would reject. */
+function gnuMoved(argv: string[]): string[] | null {
+  const operands: string[] = [];
+  let target = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg === '--') {
+      operands.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith('--')) {
+      const eq = arg.indexOf('=');
+      const name = resolveName(eq === -1 ? arg.slice(2) : arg.slice(2, eq), Object.keys(GNU_LONG));
+      if (name === null) return null;
+      const kind = GNU_LONG[name];
+      if (kind === 'none' && eq !== -1) return null;
+      if (kind === 'req' && eq === -1 && ++i >= argv.length) return null;
+      if (name === 'target-directory') target = true;
+    } else if (arg.startsWith('-') && arg !== '-') {
+      for (let j = 1; j < arg.length; j++) {
+        const letter = arg[j] as string;
+        if (GNU_SHORT_VALUE.has(letter)) {
+          if (j === arg.length - 1 && ++i >= argv.length) return null;
+          if (letter === 't') target = true;
+          break;
+        }
+        if (!GNU_SHORT_FLAGS.has(letter)) return null;
+      }
+    } else {
+      operands.push(arg);
+    }
+  }
+  return target ? operands : operands.slice(0, -1);
+}
+
+/** Move-Item parameters (with the common ones): true when it takes a value. Matched case-insensitively, exact or by unique prefix. */
+const PS_PARAMS: Record<string, boolean> = {
+  path: true, literalpath: true, destination: true, filter: true, include: true, exclude: true, credential: true, force: false, passthru: false,
+  whatif: false, confirm: false, usetransaction: false, verbose: false, debug: false, erroraction: true, warningaction: true,
+  informationaction: true, progressaction: true, errorvariable: true, warningvariable: true, informationvariable: true, outvariable: true,
+  outbuffer: true, pipelinevariable: true,
+};
+const PS_ALIASES: Record<string, string> = {
+  pspath: 'literalpath', lp: 'literalpath', wi: 'whatif', cf: 'confirm', usetx: 'usetransaction', vb: 'verbose', db: 'debug', ea: 'erroraction',
+  wa: 'warningaction', infa: 'informationaction', proga: 'progressaction', ev: 'errorvariable', wv: 'warningvariable', iv: 'informationvariable',
+  ov: 'outvariable', ob: 'outbuffer', pv: 'pipelinevariable',
+};
+
+/** The paths Move-Item moves away: -Path/-LiteralPath values (comma lists split) or the first positional. Null on what it cannot bind. */
+function psMoved(argv: string[]): string[] | null {
+  const bound = new Map<string, string>();
+  const positional: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg === '--') {
+      positional.push(...argv.slice(i + 1));
+      break;
+    }
+    // A GNU-style long option is no PowerShell parameter: this reading does not parse it.
+    if (arg.startsWith('--')) return null;
+    if (!/^-[a-z]/i.test(arg)) {
+      positional.push(arg);
+      continue;
+    }
+    const colon = arg.indexOf(':');
+    const given = (colon === -1 ? arg.slice(1) : arg.slice(1, colon)).toLowerCase();
+    const name = PS_ALIASES[given] ?? resolveName(given, Object.keys(PS_PARAMS));
+    if (name === null || bound.has(name)) return null;
+    let value = colon === -1 ? '' : arg.slice(colon + 1);
+    if (PS_PARAMS[name] === true && colon === -1) {
+      if (++i >= argv.length) return null;
+      value = argv[i] as string;
+    }
+    bound.set(name, value);
+  }
+  const paths = [bound.get('path'), bound.get('literalpath')].filter((value) => value !== undefined);
+  if (paths.length === 0 && positional.length > 0) paths.push(positional.shift() as string);
+  if (!bound.has('destination') && positional.length > 0) positional.shift();
+  if (positional.length > 0) return null;
+  return paths.flatMap((value) => value.split(',')).filter((path) => path !== '');
 }
 
 const MAX_UP = 64;
@@ -61,7 +167,9 @@ export function evaluateBaseline(simple: Simple, cwd: string, ctx: Ctx): Decisio
   if (found === null) return null;
   const { root, files } = found;
   if (files === 'bad') return askOrBlockUnattended(BASELINE_RULE, 'the goal deletion baseline (.h7/goal/baseline.json) is unreadable, so no delete can be checked against it. Ask the user.');
-  for (const word of removedPaths(simple)) {
+  const removed = removedPaths(simple);
+  if (removed === null) return askOrBlockUnattended(BASELINE_RULE, `cannot parse the options of "${simple.raw}", so the files it moves away cannot be checked against the goal deletion baseline. Ask the user.`);
+  for (const word of removed) {
     const expanded = expandIn(ctx, word);
     if (expanded === null || expanded.includes('$')) return askOrBlockUnattended(BASELINE_RULE, `cannot tell whether "${word}" names a file that existed before this goal run. Use a literal path.`);
     const rel = ctx.paths.relative(root, ctx.paths.resolve(cwd, expanded));
